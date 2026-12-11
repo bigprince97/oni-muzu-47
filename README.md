@@ -20,7 +20,17 @@ npm run build
 npm start        # http://127.0.0.1:8787
 ```
 
-Node.js 22 以上。成績は `data/leaderboard.sqlite` に保存します。
+Node.js 22 以上。`npm run dev` / `npm start` は成績を `data/leaderboard.sqlite` に保存します。
+
+Cloudflare では同じ API を Workers + Static Assets + D1（`oni-muzu-47-db`）で動かします。
+
+```bash
+npm run build
+npm run cf:migrate:local   # 手元の D1
+npm run cf:dev             # http://127.0.0.1:8787
+npm run cf:migrate:remote  # APAC の本番 D1 にマイグレーション
+npm run cf:deploy
+```
 
 - 当日の問題は `Asia/Tokyo` の日付を種にした決定的な生成です
 - 排行榜 API: `GET /api/leaderboard`、`POST /api/player`、`POST /api/runs`

@@ -10,9 +10,14 @@
     "dev": "concurrently -n server,web -k \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' tsx watch server/main.ts",
     "dev:client": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p worker/tsconfig.json && vite build",
     "start": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' NODE_ENV=production tsx server/main.ts",
-    "test": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' node --import tsx --test test/*.test.ts"
+    "test": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' node --import tsx --test test/*.test.ts",
+    "cf:typegen": "wrangler types",
+    "cf:dev": "wrangler dev",
+    "cf:migrate:local": "wrangler d1 migrations apply oni-muzu-47-db --local",
+    "cf:migrate:remote": "wrangler d1 migrations apply oni-muzu-47-db --remote",
+    "cf:deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@fontsource/m-plus-rounded-1c": "^5.2.8",
@@ -29,6 +34,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "typescript": "^5.7.3",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "wrangler": "^4.173.1"
   }
 }

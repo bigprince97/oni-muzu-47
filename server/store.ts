@@ -2,36 +2,10 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { jstDateString } from '../shared/jst.ts';
+import type { Leaderboard, RunEvent } from '../shared/leaderboard.ts';
 import { PREFECTURES, isPrefectureId, prefectureById } from '../shared/prefectures.ts';
 
-export type RunEvent = 'start' | 'clear' | 'fail';
-
-export type Stats = {
-  attempts: number;
-  clears: number;
-  clearRate: number;
-};
-
-export type PrefectureRow = {
-  id: string;
-  name: string;
-  short: string;
-  region: string;
-  dailyAttempts: number;
-  dailyClears: number;
-  dailyClearRate: number;
-  totalAttempts: number;
-  totalClears: number;
-  totalClearRate: number;
-  dailyRank: number;
-  totalRank: number;
-};
-
-export type Leaderboard = {
-  date: string;
-  global: { daily: Stats; total: Stats };
-  prefectures: PrefectureRow[];
-};
+export type { Leaderboard, PrefectureRow, RunEvent, Stats } from '../shared/leaderboard.ts';
 
 const DAILY_START_LIMIT = 40;
 
