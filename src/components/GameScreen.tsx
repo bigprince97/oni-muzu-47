@@ -6,6 +6,7 @@ import { postRun } from '../game/api.ts';
 import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
 import { STAGE2_SAVE_VERSION, clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
+import { CLEAR_TOTAL_MS, arrangeTray, ghostsForMatch, visibleGhosts, type TrayGhost } from '../game/tray-clear.ts';
 import { audio } from '../game/audio.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
@@ -22,12 +23,83 @@ import {
   revive,
   type GameState,
   type StepResult,
+  type TrayItem,
 } from '../game/logic.ts';
 import { buildShareText, buildTweetIntent, copyText, formatClock } from '../game/share.ts';
 import { Board } from './Board.tsx';
 import { LangButton } from './LangButton.tsx';
 import { MuteButton } from './MuteButton.tsx';
 import { AdOverlay, ResultModal } from './Overlays.tsx';
+
+function TraySlots({
+  tray,
+  ghosts,
+  slotMemory,
+}: {
+  tray: readonly TrayItem[];
+  ghosts: readonly TrayGhost[];
+  slotMemory: { current: Map<string, number> };
+}) {
+  const positions = useRef(new Map<string, DOMRect>());
+  const arranged = arrangeTray(tray, ghosts, Date.now(), slotMemory.current);
+  slotMemory.current = arranged.slotOf;
+  const bySlot = new Map<number, TrayItem>();
+  for (const item of tray) {
+    const slot = arranged.slotOf.get(item.uid);
+    if (slot != null) bySlot.set(slot, item);
+  }
+  const ghostBySlot = new Map<number, TrayGhost>();
+  for (const ghost of visibleGhosts(ghosts, Date.now())) ghostBySlot.set(ghost.slot, ghost);
+  const layoutKey = [...arranged.slotOf.entries()].map(([uid, slot]) => `${uid}:${slot}`).join('|');
+
+  useLayoutEffect(() => {
+    const nodes = document.querySelectorAll<HTMLElement>('[data-tray-uid]');
+    const next = new Map<string, DOMRect>();
+    nodes.forEach((node) => {
+      const uid = node.dataset.trayUid;
+      if (!uid) return;
+      const rect = node.getBoundingClientRect();
+      const prev = positions.current.get(uid);
+      if (prev) {
+        const dx = prev.left - rect.left;
+        const dy = prev.top - rect.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          node.animate(
+            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+            { duration: 90, easing: 'ease-out' },
+          );
+        }
+      }
+      next.set(uid, rect);
+    });
+    positions.current = next;
+  }, [layoutKey]);
+
+  return (
+    <div className="tray" data-testid="tray" data-clearing-count={ghostBySlot.size}>
+      {Array.from({ length: 7 }, (_, index) => {
+        const item = bySlot.get(index);
+        const ghost = ghostBySlot.get(index);
+        return (
+          <div key={index} className={`slot ${index === 6 && tray.length === 6 ? 'last-chance' : ''}`} data-slot={index}>
+            {item ? (
+              <div className="tray-tile" data-tray-uid={item.uid} data-type={item.type}>
+                <TileGlyph type={item.type} />
+              </div>
+            ) : null}
+            {ghost ? (
+              <div className={`tray-ghost-anchor ${arranged.raised.has(ghost.uid) ? 'raised' : ''}`}>
+                <div className="tray-ghost" data-testid="tray-ghost" data-type={ghost.type} data-slot={ghost.slot}>
+                  <TileGlyph type={ghost.type} />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 type Phase = 'play' | 'stage1clear' | 'win' | 'over' | 'ad';
 type Bit = { id: number; x: number; y: number; dx: number; dy: number; color: string };
@@ -83,7 +155,7 @@ export function GameScreen({
   const [frozen, setFrozen] = useState<number | null>(null);
   const [shakeId, setShakeId] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState(false);
-  const [clearing, setClearing] = useState<Set<string>>(new Set());
+  const [ghosts, setGhosts] = useState<TrayGhost[]>([]);
   const [floater, setFloater] = useState<{ id: number; text: string } | null>(null);
   const { lang, t } = useI18n();
   const [bits, setBits] = useState<Bit[]>([]);
@@ -100,7 +172,8 @@ export function GameScreen({
   const mounted = useRef(true);
   const comboRef = useRef(0);
   const lastMatchRef = useRef(0);
-  const positions = useRef(new Map<string, DOMRect>());
+  const slotMemory = useRef(new Map<string, number>());
+  const ghostsRef = useRef<TrayGhost[]>([]);
 
   useEffect(() => {
     mounted.current = true;
@@ -132,29 +205,6 @@ export function GameScreen({
       cancel = true;
     };
   }, [runId, playerId, prefectureId]);
-
-  useLayoutEffect(() => {
-    const nodes = document.querySelectorAll<HTMLElement>('[data-tray-uid]');
-    const next = new Map<string, DOMRect>();
-    nodes.forEach((node) => {
-      const uid = node.dataset.trayUid;
-      if (!uid) return;
-      const rect = node.getBoundingClientRect();
-      const prev = positions.current.get(uid);
-      if (prev) {
-        const dx = prev.left - rect.left;
-        const dy = prev.top - rect.top;
-        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          node.animate(
-            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
-            { duration: 90, easing: 'ease-out' },
-          );
-        }
-      }
-      next.set(uid, rect);
-    });
-    positions.current = next;
-  }, [game.tray]);
 
   const elapsed = frozen ?? now - startedAt;
   const prefecture = prefectureById(prefectureId);
@@ -217,7 +267,9 @@ export function GameScreen({
 
   function resetMotion() {
     shufflingRef.current = false;
-    setClearing(new Set());
+    setGhosts([]);
+    ghostsRef.current = [];
+    slotMemory.current = new Map();
     setShuffling(false);
     setFloater(null);
   }
@@ -264,20 +316,19 @@ export function GameScreen({
 
   function noteClear(step: StepResult) {
     if (step.matched.length === 0) return;
-    const ids = step.matched.map((item) => item.uid);
-    setClearing((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) next.add(id);
-      return next;
-    });
+    const now = Date.now();
+    const born = ghostsForMatch(step.presentationTray, step.matched, ghostsRef.current, slotMemory.current, now);
+    const nextGhosts = [...visibleGhosts(ghostsRef.current, now), ...born];
+    ghostsRef.current = nextGhosts;
+    setGhosts(nextGhosts);
     window.setTimeout(() => {
       if (!mounted.current) return;
-      setClearing((prev) => {
-        const next = new Set(prev);
-        for (const id of ids) next.delete(id);
-        return next;
+      setGhosts((prev) => {
+        const alive = visibleGhosts(prev, Date.now());
+        ghostsRef.current = alive;
+        return alive;
       });
-    }, 280);
+    }, CLEAR_TOTAL_MS);
     const stamp = Date.now();
     const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
     comboRef.current = combo;
@@ -392,7 +443,9 @@ export function GameScreen({
     if (step.error === 'used') return onToast(t('toastUndoUsed'));
     if (step.error) return onToast(t('toastNoUndo'));
     audio.swoosh();
-    setClearing(new Set());
+    ghostsRef.current = [];
+    setGhosts([]);
+    slotMemory.current = new Map();
     commit(step.state);
     if (phaseRef.current === 'over') {
       setPhaseNow('play');
@@ -544,24 +597,7 @@ export function GameScreen({
             {floater.text}
           </div>
         ) : null}
-        <div className="tray" data-testid="tray" data-clearing-count={clearing.size}>
-          {Array.from({ length: 7 }, (_, index) => {
-            const item = game.tray[index];
-            return (
-              <div key={item?.uid ?? `empty-${index}`} className={`slot ${index === 6 && game.tray.length === 6 ? 'last-chance' : ''}`} data-slot={index}>
-                {item ? (
-                  <div
-                    className="tray-tile"
-                    data-tray-uid={item.uid}
-                    data-type={item.type}
-                  >
-                    <TileGlyph type={item.type} />
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+        <TraySlots tray={game.tray} ghosts={ghosts} slotMemory={slotMemory} />
       </div>
       <div className="powers">
         <button type="button" className={`power yank ${powersLocked || !game.powers.yank ? 'used' : ''}`} data-testid="power-yank" onClick={onYank}>
