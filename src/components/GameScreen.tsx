@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
 import { requestRewardedAd } from '../game/ads.ts';
 import { audio } from '../game/audio.ts';
-import { TileGlyph, iconColor, iconName } from '../game/icons.tsx';
+import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
 import {
   createGame,
@@ -27,10 +27,6 @@ import { AdOverlay, ResultModal } from './Overlays.tsx';
 
 type Phase = 'play' | 'stage1clear' | 'win' | 'over' | 'ad';
 type Bit = { id: number; x: number; y: number; dx: number; dy: number; color: string };
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
 
 function bumpAttempt(): number {
   const next = Number(sessionStorage.getItem('om47_attempts') || '0') + 1;
@@ -65,7 +61,6 @@ export function GameScreen({
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const [frozen, setFrozen] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
   const [shakeId, setShakeId] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState(false);
   const [clearing, setClearing] = useState<Set<string>>(new Set());
@@ -75,14 +70,13 @@ export function GameScreen({
   const [rate, setRate] = useState<number | null>(null);
 
   const gameRef = useRef(game);
-  gameRef.current = game;
+  const phaseRef = useRef(phase);
+  const shufflingRef = useRef(false);
   const runRef = useRef(runId);
   runRef.current = runId;
   const toastRef = useRef(onToast);
   toastRef.current = onToast;
   const startedRef = useRef(startedAt);
-  const lockRef = useRef(false);
-  const tokenRef = useRef(0);
   const mounted = useRef(true);
   const comboRef = useRef(0);
   const lastMatchRef = useRef(0);
@@ -207,10 +201,18 @@ export function GameScreen({
     }
   }
 
+  function commit(next: GameState) {
+    gameRef.current = next;
+    setGame(next);
+  }
+
+  function setPhaseNow(next: Phase) {
+    phaseRef.current = next;
+    setPhase(next);
+  }
+
   function resetMotion() {
-    tokenRef.current += 1;
-    lockRef.current = false;
-    setBusy(false);
+    shufflingRef.current = false;
     setClearing(new Set());
     setFly(null);
     setShuffling(false);
@@ -224,8 +226,8 @@ export function GameScreen({
     setStartedAt(time);
     setNow(time);
     setFrozen(null);
-    setGame(createGame(generateStage1(), 1));
-    setPhase('play');
+    commit(createGame(generateStage1(), 1));
+    setPhaseNow('play');
     comboRef.current = 0;
   }
 
@@ -247,66 +249,72 @@ export function GameScreen({
     setPuzzleDate(date);
     setRunId(crypto.randomUUID());
     setAttempt(bumpAttempt());
-    setGame(createGame(tiles, 2));
-    setPhase('play');
+    commit(createGame(tiles, 2));
+    setPhaseNow('play');
     comboRef.current = 0;
     lastMatchRef.current = 0;
   }
 
-  async function present(step: StepResult, from?: DOMRect) {
-    const token = ++tokenRef.current;
-    lockRef.current = true;
-    setBusy(true);
-    const shown = step.matched.length ? { ...step.state, tray: step.presentationTray } : step.state;
-    setGame(shown);
-    if (from && step.placed) setFly({ uid: step.placed.uid, from });
-    audio.tap();
-    if (step.placed) navigator.vibrate?.(12);
-    await wait(270);
-    if (!mounted.current || tokenRef.current !== token) return;
-    if (step.matched.length) {
-      setClearing(new Set(step.matched.map((item) => item.uid)));
-      const stamp = Date.now();
-      const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
-      comboRef.current = combo;
-      lastMatchRef.current = stamp;
-      setFloater({ id: token, text: combo >= 2 ? `コンボ ×${combo}` : '3つ揃った！' });
-      audio.clear(combo);
-      spawnBurst('match');
-      navigator.vibrate?.([12, 30, 12]);
-      await wait(280);
-      if (!mounted.current || tokenRef.current !== token) return;
-      setClearing(new Set());
-      setGame(step.state);
-    }
+  function noteClear(step: StepResult) {
+    if (step.matched.length === 0) return;
+    const ids = step.matched.map((item) => item.uid);
+    setClearing((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    window.setTimeout(() => {
+      if (!mounted.current) return;
+      setClearing((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }, 280);
+    const stamp = Date.now();
+    const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
+    comboRef.current = combo;
+    lastMatchRef.current = stamp;
+    setFloater({ id: stamp, text: combo >= 2 ? `コンボ ×${combo}` : '3つ揃った！' });
+    audio.clear(combo);
+    spawnBurst('match');
+    navigator.vibrate?.([12, 30, 12]);
+  }
+
+  function settle(step: StepResult) {
     const result = outcome(step.state);
+    if (result === 'playing') return;
+    const spent = Date.now() - startedRef.current;
+    setFrozen(spent);
     if (result === 'win') {
-      const spent = Date.now() - startedRef.current;
-      setFrozen(spent);
       if (step.state.stage === 1) {
         audio.stageClear();
-        setPhase('stage1clear');
+        setPhaseNow('stage1clear');
       } else {
         audio.victory();
         spawnBurst('win');
-        setPhase('win');
+        setPhaseNow('win');
         void report('clear', 0, spent);
       }
-    } else if (result === 'lose') {
-      const spent = Date.now() - startedRef.current;
-      setFrozen(spent);
-      audio.fail();
-      setPhase('over');
-      if (step.state.stage === 2) void report('fail', tilesRemaining(step.state), spent);
+      return;
     }
-    if (tokenRef.current === token) {
-      lockRef.current = false;
-      setBusy(false);
-    }
+    audio.fail();
+    setPhaseNow('over');
+    if (step.state.stage === 2) void report('fail', tilesRemaining(step.state), spent);
+  }
+
+  /** Logical tray drops a finished triple before the next tap is applied. */
+  function applyStep(step: StepResult, from?: DOMRect) {
+    commit(step.state);
+    audio.tap();
+    if (step.placed) navigator.vibrate?.(12);
+    if (from && step.placed && step.matched.length === 0) setFly({ uid: step.placed.uid, from });
+    noteClear(step);
+    settle(step);
   }
 
   function onPick(id: string) {
-    if (lockRef.current || phase !== 'play') return;
+    if (phaseRef.current !== 'play' || shufflingRef.current) return;
     const current = gameRef.current;
     const tile = current.tiles.find((entry) => entry.id === id);
     if (!tile || tile.removed) return;
@@ -319,76 +327,80 @@ export function GameScreen({
     const from = document.getElementById(`tile-${id}`)?.getBoundingClientRect();
     const step = pickTile(current, id);
     if (step.error) return;
-    void present(step, from);
+    applyStep(step, from);
   }
 
   function onHolding(uid: string) {
-    if (lockRef.current || phase !== 'play') return;
+    if (phaseRef.current !== 'play' || shufflingRef.current) return;
     const from = document.getElementById(`hold-${uid}`)?.getBoundingClientRect();
     const step = returnHolding(gameRef.current, uid);
     if (step.error) return;
-    void present(step, from);
+    applyStep(step, from);
   }
 
   function onYank() {
-    if (lockRef.current || phase !== 'play') return;
+    if (phaseRef.current !== 'play' || shufflingRef.current) return;
     if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
     if (!gameRef.current.powers.yank) return onToast('3枚退避はもう使ったよ');
     const step = yankThree(gameRef.current);
     if (step.error === 'empty') return onToast('トレイが空だよ');
     audio.swoosh();
-    setGame(step.state);
+    commit(step.state);
   }
 
   function onUndo() {
-    if (lockRef.current && phase === 'play') return;
+    if (shufflingRef.current && phaseRef.current === 'play') return;
     if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
     const step = undoMove(gameRef.current);
     if (step.error === 'used') return onToast('1手戻すはもう使ったよ');
     if (step.error) return onToast('戻せる手がまだないよ');
     audio.swoosh();
     setClearing(new Set());
-    setGame(step.state);
-    if (phase === 'over') {
-      setPhase('play');
+    commit(step.state);
+    if (phaseRef.current === 'over') {
+      setPhaseNow('play');
       setFrozen(null);
     }
   }
 
   function onShuffle() {
-    if (lockRef.current || phase !== 'play') return;
+    if (phaseRef.current !== 'play' || shufflingRef.current) return;
     if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
     if (!gameRef.current.powers.shuffle) return onToast('シャッフルはもう使ったよ');
     const step = shuffleBoard(gameRef.current);
     if (step.error) return onToast('入れ替えるタイルがないよ');
-    audio.swoosh();
+    shufflingRef.current = true;
     setShuffling(true);
-    setGame(step.state);
-    window.setTimeout(() => setShuffling(false), 480);
+    audio.swoosh();
+    commit(step.state);
+    window.setTimeout(() => {
+      shufflingRef.current = false;
+      if (mounted.current) setShuffling(false);
+    }, 480);
   }
 
   function onRevive() {
-    if (!gameRef.current.reviveAvailable || phase !== 'over') return;
+    if (!gameRef.current.reviveAvailable || phaseRef.current !== 'over') return;
     audio.duck(true);
-    setPhase('ad');
+    setPhaseNow('ad');
   }
 
   async function onAdFinished() {
     const rewarded = await requestRewardedAd();
     audio.duck(false);
     if (!rewarded) {
-      setPhase('over');
+      setPhaseNow('over');
       return;
     }
     const step = revive(gameRef.current);
     if (step.error) {
-      setPhase('over');
+      setPhaseNow('over');
       onToast('退避できるタイルがなかった');
       return;
     }
     audio.swoosh();
-    setGame(step.state);
-    setPhase('play');
+    commit(step.state);
+    setPhaseNow('play');
     setFrozen(null);
   }
 
@@ -434,7 +446,7 @@ export function GameScreen({
       <p className="coach">
         {game.stage === 1
           ? game.moves === 0
-            ? '光ってるおにぎりを3つタッチしてみて'
+            ? '光ってるラーメンを3つタッチしてみて'
             : '同じ絵が3つ揃うと、ポンッと消えるよ'
           : game.moves === 0
             ? '光ってないタイルは、まだ取れないよ'
@@ -442,7 +454,6 @@ export function GameScreen({
       </p>
       <Board
         tiles={game.tiles}
-        busy={busy}
         shuffling={shuffling}
         hint={game.stage === 1 && game.moves === 0}
         shakeId={shakeId}
@@ -459,7 +470,10 @@ export function GameScreen({
               type="button"
               className="hold-tile"
               aria-label={`${iconName(item.type)}をトレイに戻す`}
-              onClick={() => onHolding(item.uid)}
+              onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
+                if (event.pointerType === 'mouse' && event.button !== 0) return;
+                onHolding(item.uid);
+              }}
             >
               <TileGlyph type={item.type} />
             </button>
@@ -472,17 +486,16 @@ export function GameScreen({
             {floater.text}
           </div>
         ) : null}
-        <div className="tray" data-testid="tray">
+        <div className="tray" data-testid="tray" data-clearing-count={clearing.size}>
           {Array.from({ length: 7 }, (_, index) => {
             const item = game.tray[index];
             return (
               <div key={item?.uid ?? `empty-${index}`} className={`slot ${index === 6 && game.tray.length === 6 ? 'last-chance' : ''}`} data-slot={index}>
                 {item ? (
                   <div
-                    className={`tray-tile ${clearing.has(item.uid) ? 'clearing' : ''}`}
+                    className="tray-tile"
                     data-tray-uid={item.uid}
                     data-type={item.type}
-                    style={{ background: `linear-gradient(180deg, #fffefb, ${iconColor(item.type)}33)` }}
                   >
                     <TileGlyph type={item.type} />
                   </div>

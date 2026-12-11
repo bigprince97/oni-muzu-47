@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { TILE_SIZE, isBlocked, type Tile } from '../game/logic.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 
@@ -18,16 +18,18 @@ function boundsOf(tiles: readonly Tile[]): Bounds {
   return { minX, minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
 }
 
+function primaryPointer(event: PointerEvent<HTMLButtonElement>): boolean {
+  return event.pointerType !== 'mouse' || event.button === 0;
+}
+
 export function Board({
   tiles,
-  busy,
   shuffling,
   hint,
   shakeId,
   onPick,
 }: {
   tiles: readonly Tile[];
-  busy: boolean;
   shuffling: boolean;
   hint: boolean;
   shakeId: string | null;
@@ -72,7 +74,7 @@ export function Board({
   return (
     <div className="table-wrap" ref={viewport} data-testid="board">
       <div className="table">
-        <div className={`board ${busy ? 'busy' : ''} ${shuffling ? 'shuffling' : ''}`} style={{ width, height }}>
+        <div className={`board ${shuffling ? 'shuffling' : ''}`} style={{ width, height }}>
           {ordered.map((tile) => {
             const blocked = isBlocked(tile, tiles);
             const count = piles.counts.get(tile.stack) ?? 0;
@@ -104,7 +106,10 @@ export function Board({
                   height: TILE_SIZE * unit,
                   zIndex: tile.z + 1,
                 }}
-                onClick={() => onPick(tile.id)}
+                onPointerDown={(event) => {
+                  if (!primaryPointer(event)) return;
+                  onPick(tile.id);
+                }}
               >
                 <TileGlyph type={tile.type} />
                 {showBadge ? <span className="stack-badge">{count}</span> : null}
