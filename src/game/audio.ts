@@ -1,6 +1,30 @@
 const MELODY = [392, 440, 494, 392, 587, 494, 440, 330, 392, 440, 494, 587, 494, 392, 349, 330];
 
-const GESTURES = ['touchend', 'click', 'pointerup', 'keydown', 'pointerdown'] as const;
+const GESTURES = ['touchstart', 'touchend', 'click', 'pointerup', 'keydown', 'pointerdown'] as const;
+
+/** How long after a gesture we wait to see whether the audio clock actually moves. */
+export const AUDIO_WATCH_MS = 400;
+
+export type AudioDebugSnapshot = {
+  state: string;
+  currentTime: number;
+  advancing: boolean;
+  lastResume: string;
+};
+
+export function audioDebugEnabled(search: string): boolean {
+  return new URLSearchParams(search).get('audiodebug') === '1';
+}
+
+/**
+ * A few hundred milliseconds after a gesture, the clock must have moved.
+ * `running` with a frozen clock, or any other state, means the context is dead
+ * and the next gesture should build a new one.
+ */
+export function shouldRebuildAfterWatch(state: string, startTime: number, laterTime: number): boolean {
+  if (state !== 'running') return true;
+  return laterTime <= startTime;
+}
 
 type AudioSessionHost = Navigator & { audioSession?: { type: string } };
 
@@ -50,8 +74,17 @@ export class AudioEngine {
   private noteIndex = 0;
   private timer: ReturnType<typeof setTimeout> | 0 = 0;
   private unlockBound = false;
-  private resumeNeeded = false;
   private resumeTask: Promise<void> | null = null;
+  private resumeCtx: AudioContext | null = null;
+  /** Set inside a gesture so a cue can be scheduled before resume() settles. */
+  private resumedThisTurn = false;
+  /** `running` whose currentTime is not moving, or a resume that never came back. */
+  private stalled = false;
+  private rebuiltThisGesture = false;
+  private clockAdvanced = false;
+  private lastResume = 'none';
+  private watchCtx: AudioContext | null = null;
+  private watchPending = false;
   private readonly createContext: () => AudioContext;
 
   constructor(createContext?: () => AudioContext) {
@@ -68,12 +101,11 @@ export class AudioEngine {
   /** Unmute from a user gesture and play a short chime so sound is obviously back. */
   unmuteAndChime(): void {
     this.muted = false;
-    this.ensure();
-    this.playSilentUnlock();
+    this.prepareGesture();
     this.applyGain();
-    void this.tryResume().then(() => {
+    this.chime();
+    void this.whenResumed().then(() => {
       if (this.muted) return;
-      this.chime();
       this.realignBgm();
     });
   }
@@ -84,51 +116,57 @@ export class AudioEngine {
   }
 
   unlock(): Promise<void> {
-    const wasRunning = this.ctx != null && ctxState(this.ctx) === 'running';
-    this.ensure();
-    this.playSilentUnlock();
-    return this.tryResume().then(() => {
-      if (this.muted) return;
-      if (!wasRunning || this.resumeNeeded) this.realignBgm();
-      else this.startBgm();
-      this.resumeNeeded = false;
+    this.prepareGesture();
+    return this.whenResumed().then(() => {
+      if (this.muted || this.stalled) return;
+      this.realignBgm();
     });
+  }
+
+  debugSnapshot(): AudioDebugSnapshot {
+    const ctx = this.ctx;
+    return {
+      state: ctx ? ctxState(ctx) : 'none',
+      currentTime: ctx?.currentTime ?? 0,
+      advancing: this.clockAdvanced,
+      lastResume: this.lastResume,
+    };
   }
 
   /** Tab/app became visible again, including a back-forward cache restore. */
   handleForeground(): Promise<void> {
     if (this.muted || !this.ctx) return Promise.resolve();
-    return this.tryResume().then(() => {
-      if (!this.ctx || this.muted) return;
-      if (contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
-      if (!this.ctx || ctxState(this.ctx) !== 'running') {
-        this.resumeNeeded = true;
+    if (this.stalled) return Promise.resolve();
+    return this.resumeSync(false).then(() => {
+      if (!this.ctx || this.muted || this.stalled) return;
+      if (contextNeedsRebuild(ctxState(this.ctx)) || ctxState(this.ctx) !== 'running') {
+        this.stalled = true;
         return;
       }
-      this.resumeNeeded = false;
       this.realignBgm();
+      this.armWatchdog();
     });
   }
 
   tap(): void {
-    this.noise(0.05, 980, 0.22);
-    this.tone(186, 0.07, 'sine', 0.07);
+    this.noise(0.05, 980, 0.22, true);
+    this.tone(186, 0.07, 'sine', 0.07, 0, true);
   }
 
   deny(): void {
-    this.tone(140, 0.08, 'square', 0.03);
+    this.tone(140, 0.08, 'square', 0.03, 0, true);
   }
 
   clear(combo = 1): void {
     const base = 523.25 * 2 ** (Math.min(combo, 6) / 12);
     [0, 4, 7].forEach((semi, index) => {
-      this.tone(base * 2 ** (semi / 12), 0.16, 'triangle', 0.07, index * 0.055);
+      this.tone(base * 2 ** (semi / 12), 0.16, 'triangle', 0.07, index * 0.055, true);
     });
   }
 
   swoosh(): void {
-    const ctx = this.ensure();
-    if (!ctx || !this.master || this.muted || ctxState(ctx) !== 'running') return;
+    const ctx = this.prepareGesture();
+    if (!this.master || !this.audible(ctx, true)) return;
     const duration = 0.22;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
@@ -149,29 +187,61 @@ export class AudioEngine {
     filter.frequency.exponentialRampToValueAtTime(2200, t + duration);
     gain.gain.setValueAtTime(0.14, t);
     gain.gain.exponentialRampToValueAtTime(0.01, t + duration);
-    source.start(t);
-    source.stop(t + duration);
+    try {
+      source.start(t);
+      source.stop(t + duration);
+    } catch {
+      /* A missed cue must not strand the context. The next tap still plays. */
+    }
   }
 
   fail(): void {
-    this.slide(280, 70, 0.42, 'sawtooth', 0.05);
-    this.tone(98, 0.28, 'square', 0.03, 0.05);
+    this.slide(280, 70, 0.42, 'sawtooth', 0.05, true);
+    this.tone(98, 0.28, 'square', 0.03, 0.05, true);
   }
 
   stageClear(): void {
-    [523, 659, 784].forEach((freq, index) => this.tone(freq, 0.18, 'triangle', 0.07, index * 0.08));
+    [523, 659, 784].forEach((freq, index) => this.tone(freq, 0.18, 'triangle', 0.07, index * 0.08, true));
   }
 
   victory(): void {
-    [523, 659, 784, 1046].forEach((freq, index) => this.tone(freq, 0.26, 'triangle', 0.08, index * 0.11));
-    this.tone(1318, 0.3, 'sine', 0.04, 0.46);
+    [523, 659, 784, 1046].forEach((freq, index) => this.tone(freq, 0.26, 'triangle', 0.08, index * 0.11, true));
+    this.tone(1318, 0.3, 'sine', 0.04, 0.46, true);
   }
 
   private ensure(): AudioContext {
     if (!this.ctx || contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
     const state = ctxState(this.ctx!);
-    if (contextNeedsResume(state)) void this.tryResume();
+    if (contextNeedsResume(state)) void this.resumeSync(false);
     return this.ctx!;
+  }
+
+  /** Rebuild a dead context, then resume and start a silent buffer before returning. */
+  private prepareGesture(): AudioContext {
+    this.preferPlaybackSession();
+    const dead = !this.ctx || this.stalled || contextNeedsRebuild(ctxState(this.ctx));
+    if (dead) {
+      this.rebuild();
+      this.stalled = false;
+      this.rebuiltThisGesture = true;
+      this.clockAdvanced = false;
+    } else {
+      this.rebuiltThisGesture = false;
+    }
+    this.resumeSync(true);
+    this.armWatchdog();
+    return this.ctx!;
+  }
+
+  private audible(ctx: AudioContext, gesture: boolean): boolean {
+    if (!this.master || this.muted || this.stalled) return false;
+    if (ctxState(ctx) === 'running') return true;
+    if (gesture && this.resumedThisTurn) return true;
+    return false;
+  }
+
+  private whenResumed(): Promise<void> {
+    return this.resumeTask ?? Promise.resolve();
   }
 
   private rebuild(): AudioContext {
@@ -200,39 +270,103 @@ export class AudioEngine {
     ctx.onstatechange = () => {
       if (this.ctx !== ctx) return;
       const state = ctxState(ctx);
-      if (!contextNeedsResume(state)) return;
-      if (!this.isPageVisible()) {
-        this.resumeNeeded = true;
+      if (contextNeedsRebuild(state)) {
+        this.stalled = true;
         return;
       }
-      void this.tryResume();
+      if (!contextNeedsResume(state)) return;
+      if (!this.isPageVisible()) return;
+      void this.resumeSync(false);
     };
   }
 
-  private tryResume(): Promise<void> {
-    if (!this.ctx) return Promise.resolve();
-    if (contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
+  /**
+   * Call `ctx.resume()` on this stack frame. iOS Safari ignores a resume that
+   * was pushed onto a microtask, because that is no longer inside the gesture.
+   */
+  private resumeSync(fromGesture: boolean): Promise<void> {
+    if (!this.ctx || contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
     const ctx = this.ctx;
-    if (!ctx || !contextNeedsResume(ctxState(ctx))) return Promise.resolve();
-    if (!this.resumeTask) {
-      let finish = () => {};
-      this.resumeTask = new Promise<void>((resolve) => {
-        finish = resolve;
+    if (!ctx) return Promise.resolve();
+    if (fromGesture && !this.resumedThisTurn) {
+      this.resumedThisTurn = true;
+      queueMicrotask(() => {
+        this.resumedThisTurn = false;
       });
-      void Promise.resolve()
-        .then(() => ctx.resume())
-        .then(() => {
-          if (this.ctx === ctx && contextNeedsResume(ctxState(ctx))) this.resumeNeeded = true;
-        })
-        .catch(() => {
-          this.resumeNeeded = true;
-        })
-        .finally(() => {
-          this.resumeTask = null;
-          finish();
-        });
+      this.playSilentUnlock();
     }
-    return this.resumeTask;
+    const state = ctxState(ctx);
+    if (this.resumeTask && this.resumeCtx === ctx && contextNeedsResume(state)) return this.resumeTask;
+    if (!fromGesture && state === 'running') {
+      this.lastResume = 'ok';
+      return Promise.resolve();
+    }
+    if (!fromGesture && !contextNeedsResume(state) && state !== 'running') {
+      this.failResume();
+      return Promise.resolve();
+    }
+    const rebuilt = this.rebuiltThisGesture;
+    let pending: Promise<void>;
+    try {
+      pending = ctx.resume();
+    } catch {
+      this.failResume();
+      return Promise.resolve();
+    }
+    this.noteResume(ctx, pending, rebuilt);
+    return this.resumeTask ?? Promise.resolve();
+  }
+
+  private noteResume(ctx: AudioContext, pending: Promise<void>, rebuilt: boolean): void {
+    this.resumeCtx = ctx;
+    this.lastResume = 'pending';
+    let finish = () => {};
+    const tracked = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    this.resumeTask = tracked;
+    void Promise.resolve(pending)
+      .then(() => {
+        if (this.ctx !== ctx) return;
+        const state = ctxState(ctx);
+        if (contextNeedsResume(state) || contextNeedsRebuild(state)) {
+          this.failResume();
+          return;
+        }
+        this.lastResume = rebuilt ? 'rebuilt' : 'ok';
+        if (!this.muted && !this.stalled) this.realignBgm();
+      })
+      .catch(() => {
+        this.failResume();
+      })
+      .finally(() => {
+        if (this.resumeTask === tracked) this.resumeTask = null;
+        finish();
+      });
+  }
+
+  private failResume(): void {
+    this.lastResume = 'failed';
+    this.stalled = true;
+  }
+
+  /** One check per context. Later taps must not postpone it, or a frozen clock hides behind rapid clicks. */
+  private armWatchdog(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.watchPending && this.watchCtx === ctx) return;
+    this.watchCtx = ctx;
+    this.watchPending = true;
+    const started = ctx.currentTime;
+    schedule(() => {
+      if (this.watchCtx === ctx) this.watchPending = false;
+      if (this.ctx !== ctx) return;
+      const state = ctxState(ctx);
+      const advanced = ctx.currentTime > started;
+      this.clockAdvanced = state === 'running' && advanced;
+      if (shouldRebuildAfterWatch(state, started, ctx.currentTime)) this.stalled = true;
+      else this.stalled = false;
+    }, AUDIO_WATCH_MS);
   }
 
   /** Keep listening after the first unlock. iOS can interrupt the context again. */
@@ -243,7 +377,7 @@ export class AudioEngine {
     const onGesture = () => {
       void this.unlock();
     };
-    for (const name of GESTURES) window.addEventListener(name, onGesture);
+    for (const name of GESTURES) window.addEventListener(name, onGesture, true);
     window.addEventListener('pageshow', () => {
       void this.handleForeground();
     });
@@ -252,7 +386,6 @@ export class AudioEngine {
     });
     document.addEventListener('visibilitychange', () => {
       if (this.isPageVisible()) void this.handleForeground();
-      else this.resumeNeeded = true;
     });
   }
 
@@ -283,8 +416,8 @@ export class AudioEngine {
   chime(): void {
     const wasMuted = this.muted;
     this.muted = false;
-    this.tone(523.25, 0.08, 'triangle', 0.08);
-    this.tone(659.25, 0.12, 'triangle', 0.07, 0.09);
+    this.tone(523.25, 0.08, 'triangle', 0.08, 0, true);
+    this.tone(659.25, 0.12, 'triangle', 0.07, 0.09, true);
     this.muted = wasMuted;
   }
 
@@ -294,9 +427,9 @@ export class AudioEngine {
     this.master.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
   }
 
-  private tone(freq: number, duration: number, type: OscillatorType, amount: number, delay = 0): void {
-    const ctx = this.ensure();
-    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
+  private tone(freq: number, duration: number, type: OscillatorType, amount: number, delay = 0, gesture = false): void {
+    const ctx = gesture ? this.prepareGesture() : this.ensure();
+    if (!this.master || !this.audible(ctx, gesture)) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -307,13 +440,17 @@ export class AudioEngine {
     const start = ctx.currentTime + delay;
     gain.gain.setValueAtTime(amount, start);
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-    osc.start(start);
-    osc.stop(start + duration + 0.02);
+    try {
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    } catch {
+      /* See swoosh: a missed cue must not strand the context. */
+    }
   }
 
-  private slide(from: number, to: number, duration: number, type: OscillatorType, amount: number): void {
-    const ctx = this.ensure();
-    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
+  private slide(from: number, to: number, duration: number, type: OscillatorType, amount: number, gesture = false): void {
+    const ctx = gesture ? this.prepareGesture() : this.ensure();
+    if (!this.master || !this.audible(ctx, gesture)) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -325,13 +462,17 @@ export class AudioEngine {
     osc.frequency.exponentialRampToValueAtTime(Math.max(40, to), start + duration);
     gain.gain.setValueAtTime(amount, start);
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-    osc.start(start);
-    osc.stop(start + duration + 0.02);
+    try {
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    } catch {
+      /* See swoosh: a missed cue must not strand the context. */
+    }
   }
 
-  private noise(duration: number, freq: number, amount: number): void {
-    const ctx = this.ensure();
-    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
+  private noise(duration: number, freq: number, amount: number, gesture = false): void {
+    const ctx = gesture ? this.prepareGesture() : this.ensure();
+    if (!this.master || !this.audible(ctx, gesture)) return;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -349,12 +490,16 @@ export class AudioEngine {
     source.connect(filter);
     filter.connect(gain);
     gain.connect(this.master);
-    source.start();
-    source.stop(ctx.currentTime + duration);
+    try {
+      source.start();
+      source.stop(ctx.currentTime + duration);
+    } catch {
+      /* A missed cue must not strand the context. The next tap still plays. */
+    }
   }
 
   private startBgm(): void {
-    if (this.bgmOn || this.muted || !this.ctx) return;
+    if (this.bgmOn || this.muted || !this.ctx || this.stalled) return;
     this.bgmOn = true;
     this.nextTime = this.ctx.currentTime + 0.05;
     this.pump();
@@ -379,9 +524,8 @@ export class AudioEngine {
 
   private pump = (): void => {
     if (!this.bgmOn || !this.ctx || !this.master) return;
-    if (ctxState(this.ctx) !== 'running') {
-      this.resumeNeeded = true;
-      void this.tryResume();
+    if (this.stalled || ctxState(this.ctx) !== 'running') {
+      if (!this.stalled) void this.resumeSync(false);
       this.timer = schedule(this.pump, 250);
       return;
     }

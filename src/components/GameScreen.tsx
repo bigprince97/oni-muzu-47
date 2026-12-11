@@ -265,6 +265,7 @@ export function GameScreen({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      audio.duck(false);
     };
   }, []);
 
@@ -674,13 +675,16 @@ export function GameScreen({
   }
 
   async function onAdFinished() {
-    const rewarded = await requestRewardedAd();
-    audio.duck(false);
-    if (!rewarded) {
-      setPhaseNow('over');
-      return;
+    try {
+      const rewarded = await requestRewardedAd();
+      if (!rewarded) {
+        setPhaseNow('over');
+        return;
+      }
+      grantRevive();
+    } finally {
+      audio.duck(false);
     }
-    grantRevive();
   }
 
   async function onCopy() {

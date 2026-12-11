@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AudioEngine, contextNeedsRebuild, contextNeedsResume, realignSchedule, requestPlaybackSession } from '../src/game/audio.ts';
+import {
+  AUDIO_WATCH_MS,
+  AudioEngine,
+  audioDebugEnabled,
+  contextNeedsRebuild,
+  contextNeedsResume,
+  realignSchedule,
+  requestPlaybackSession,
+  shouldRebuildAfterWatch,
+} from '../src/game/audio.ts';
 
 type FakeCtx = AudioContext & {
   resumeCalls: number;
@@ -170,6 +179,79 @@ test('gesture listeners stay installed and a hidden interruption waits for a ges
   } finally {
     Object.assign(globalThis, { window: previousWindow, document: previousDocument });
   }
+});
+
+test('a gesture calls resume() and a silent buffer before the handler returns', () => {
+  const ctx = fakeContext('suspended');
+  const engine = new AudioEngine(() => ctx as AudioContext);
+  let resumeDuring = 0;
+  let startsDuring = 0;
+  const gesture = () => {
+    engine.tap();
+    resumeDuring = ctx.resumeCalls;
+    startsDuring = ctx.starts;
+  };
+  gesture();
+  assert.ok(resumeDuring >= 1, 'resume() must run on the gesture stack, not in a microtask');
+  assert.ok(startsDuring >= 1, 'a silent buffer must start in the same gesture');
+  assert.equal(shouldRebuildAfterWatch('running', 1, 1), true);
+  assert.equal(shouldRebuildAfterWatch('running', 1, 1.4), false);
+  assert.equal(shouldRebuildAfterWatch('interrupted', 1, 2), true);
+  assert.equal(audioDebugEnabled(''), false);
+  assert.equal(audioDebugEnabled('?audiodebug=1'), true);
+  assert.equal(audioDebugEnabled('?audiodebug=0'), false);
+});
+
+test('a running clock that does not advance is rebuilt on the next gesture', async () => {
+  const frozen = fakeContext('running');
+  const fresh = fakeContext('suspended');
+  const contexts = [frozen, fresh];
+  let built = 0;
+  const engine = new AudioEngine(() => contexts[built++] as AudioContext);
+  await engine.unlock();
+  assert.equal(built, 1);
+  assert.equal(frozen.state, 'running');
+  await new Promise((resolve) => setTimeout(resolve, AUDIO_WATCH_MS + 40));
+  assert.equal(built, 1, 'the dead context waits for the next gesture');
+  await engine.unlock();
+  assert.equal(built, 2);
+  assert.equal(fresh.state, 'running');
+  assert.equal(engine.debugSnapshot().lastResume, 'rebuilt');
+  const afterRecover = fresh.starts;
+  assert.ok(afterRecover > 1, 'BGM is playing on the new context');
+  engine.tap();
+  assert.ok(fresh.starts > afterRecover, 'the next effect plays after the rebuild');
+});
+
+test('a cue that starts while resume is still pending leaves BGM and the next cue audible', async () => {
+  const ctx = fakeContext('suspended');
+  const gate: { open: (() => void) | null } = { open: null };
+  ctx.resume = () => {
+    ctx.resumeCalls += 1;
+    return new Promise<void>((resolve) => {
+      gate.open = () => {
+        writable(ctx).state = 'running';
+        resolve();
+      };
+    });
+  };
+  const engine = new AudioEngine(() => ctx as AudioContext);
+  let calls = 0;
+  const gesture = () => {
+    engine.tap();
+    calls = ctx.resumeCalls;
+  };
+  gesture();
+  assert.equal(calls, 1);
+  assert.ok(ctx.starts >= 1);
+  const during = ctx.starts;
+  gate.open?.();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(ctx.state, 'running');
+  assert.ok(ctx.starts > during, 'BGM continues once resume settles');
+  const after = ctx.starts;
+  engine.tap();
+  assert.ok(ctx.starts > after, 'the next effect plays');
 });
 
 test('playback audio session is requested when the platform has one', () => {

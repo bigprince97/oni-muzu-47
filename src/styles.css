@@ -699,3 +699,17 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.audio-debug {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1200;
+  margin: 0;
+  max-width: 220px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(20, 12, 8, 0.86);
+  color: #fff8e8;
+  font: 11px/1.35 ui-monospace, monospace;
+  pointer-events: none;
+}

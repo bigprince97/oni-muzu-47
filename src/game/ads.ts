@@ -109,27 +109,31 @@ export function requestRewardedAd(): Promise<boolean> {
     };
     const timer = window.setTimeout(() => finish(false), 15000);
     audio.duck(true);
-    adBreak({
-      type: 'reward',
-      name: 'revive',
-      beforeAd: () => {
-        audio.duck(true);
-      },
-      afterAd: () => {
-        audio.duck(false);
-      },
-      beforeReward: (showAd) => {
-        showAd();
-      },
-      adViewed: () => {
-        earned = true;
-      },
-      adDismissed: () => {
-        earned = false;
-      },
-      adBreakDone: (info) => {
-        finish(earned || info?.breakStatus === 'viewed');
-      },
-    });
+    try {
+      adBreak({
+        type: 'reward',
+        name: 'revive',
+        beforeAd: () => {
+          audio.duck(true);
+        },
+        afterAd: () => {
+          audio.duck(false);
+        },
+        beforeReward: (showAd) => {
+          showAd();
+        },
+        adViewed: () => {
+          earned = true;
+        },
+        adDismissed: () => {
+          earned = false;
+        },
+        adBreakDone: (info) => {
+          finish(earned || info?.breakStatus === 'viewed');
+        },
+      });
+    } catch {
+      finish(false);
+    }
   });
 }

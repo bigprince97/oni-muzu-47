@@ -5,6 +5,7 @@ import { initAds, syncAdSound } from './game/ads.ts';
 import { audio } from './game/audio.ts';
 import { clearStage2Save, readStage2Save, type Stage2Save } from './game/checkpoint.ts';
 import { legalRouteFromPath, type LegalRoute } from './game/legal.ts';
+import { AudioDebug } from './components/AudioDebug.tsx';
 import { GameScreen } from './components/GameScreen.tsx';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LegalPage } from './components/LegalPages.tsx';
@@ -54,8 +55,8 @@ export function App() {
 
   useEffect(() => {
     const unlock = () => audio.unlock();
-    window.addEventListener('pointerdown', unlock);
-    return () => window.removeEventListener('pointerdown', unlock);
+    window.addEventListener('pointerdown', unlock, true);
+    return () => window.removeEventListener('pointerdown', unlock, true);
   }, []);
 
   useEffect(() => {
@@ -96,7 +97,12 @@ export function App() {
   }
 
   if (legal) {
-    return <LegalPage route={legal} onHome={closeLegal} />;
+    return (
+      <>
+        <LegalPage route={legal} onHome={closeLegal} />
+        <AudioDebug />
+      </>
+    );
   }
 
   return (
@@ -181,6 +187,7 @@ export function App() {
       ) : null}
       {guide ? <GuideModal onClose={() => setGuide(false)} /> : null}
       {toast ? <div className="toast">{toast}</div> : null}
+      <AudioDebug />
     </>
   );
 }
