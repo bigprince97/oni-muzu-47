@@ -37,6 +37,30 @@ export function createServer(dbPath = defaultDbPath()): ServerBundle {
     res.json(store.leaderboard());
   });
 
+  app.get('/api/player/:id/stats', (req, res) => {
+    const playerId = req.params.id;
+    if (!isId(playerId)) {
+      res.status(400).json({ error: 'bad-request' });
+      return;
+    }
+    res.set('cache-control', 'no-store');
+    res.json(store.playerStats(playerId));
+  });
+
+  app.post('/api/transfer/restore', (req, res) => {
+    const code = req.body?.code;
+    if (typeof code !== 'string') {
+      res.status(400).json({ error: 'bad-request' });
+      return;
+    }
+    const profile = store.restoreTransfer(code);
+    if (!profile) {
+      res.status(404).json({ error: 'not-found' });
+      return;
+    }
+    res.json(profile);
+  });
+
   app.post('/api/player', (req, res) => {
     const playerId = req.body?.playerId;
     const prefectureId = req.body?.prefectureId;

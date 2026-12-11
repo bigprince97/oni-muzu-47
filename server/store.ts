@@ -3,9 +3,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { jstDateString } from '../shared/jst.ts';
 import type { Leaderboard, RunEvent } from '../shared/leaderboard.ts';
+import { computePlayerStats, type PlayerProfile } from '../shared/player-stats.ts';
 import { PREFECTURES, isPrefectureId, prefectureById } from '../shared/prefectures.ts';
+import { generateTransferCode, normalizeTransferCode } from '../shared/transfer.ts';
 
 export type { Leaderboard, PrefectureRow, RunEvent, Stats } from '../shared/leaderboard.ts';
+export type { PlayerProfile } from '../shared/player-stats.ts';
 
 const DAILY_START_LIMIT = 40;
 
@@ -45,11 +48,70 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_runs_date_pref ON runs (jst_date, prefecture);
       CREATE INDEX IF NOT EXISTS idx_runs_player_date ON runs (player_id, jst_date);
+      CREATE TABLE IF NOT EXISTS player_codes (
+        code TEXT PRIMARY KEY,
+        player_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+      );
     `);
   }
 
   close(): void {
     this.db.close();
+  }
+
+  private ensureTransferCode(playerId: string): string {
+    const existing = this.db.prepare('SELECT code FROM player_codes WHERE player_id = ?').get(playerId) as
+      | { code: string }
+      | undefined;
+    if (existing?.code) return existing.code;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const code = generateTransferCode();
+      try {
+        this.db
+          .prepare('INSERT INTO player_codes (code, player_id, created_at) VALUES (?, ?, ?)')
+          .run(code, playerId, new Date().toISOString());
+        return code;
+      } catch {
+        const raced = this.db.prepare('SELECT code FROM player_codes WHERE player_id = ?').get(playerId) as
+          | { code: string }
+          | undefined;
+        if (raced?.code) return raced.code;
+      }
+    }
+    throw new Error('transfer-code');
+  }
+
+  playerStats(playerId: string, now = new Date()): PlayerProfile {
+    const transferCode = this.ensureTransferCode(playerId);
+    const player = this.db.prepare('SELECT prefecture FROM players WHERE id = ?').get(playerId) as
+      | { prefecture: string }
+      | undefined;
+    const rows = this.db
+      .prepare(
+        `SELECT jst_date AS jstDate, cleared, elapsed_ms AS elapsedMs
+         FROM runs WHERE player_id = ? AND started = 1`,
+      )
+      .all(playerId) as { jstDate: string; cleared: number; elapsedMs: number | null }[];
+    return {
+      playerId,
+      prefectureId: player?.prefecture ?? null,
+      transferCode,
+      ...computePlayerStats(
+        rows.map((row) => ({ jstDate: row.jstDate, cleared: row.cleared, elapsedMs: row.elapsedMs })),
+        jstDateString(now),
+      ),
+    };
+  }
+
+  restoreTransfer(rawCode: string, now = new Date()): PlayerProfile | null {
+    const code = normalizeTransferCode(rawCode);
+    if (!code) return null;
+    const row = this.db.prepare('SELECT player_id FROM player_codes WHERE code = ?').get(code) as
+      | { player_id: string }
+      | undefined;
+    if (!row) return null;
+    return this.playerStats(row.player_id, now);
   }
 
   upsertPlayer(playerId: string, prefectureId: string, now = Date.now()): void {

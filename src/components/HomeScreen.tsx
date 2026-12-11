@@ -20,9 +20,13 @@ export function HomeScreen({
   onToggleStreamer,
   onPlay,
   onRanking,
+  onStats,
   onGuide,
   onChangePrefecture,
   onOpenLegal,
+  savedRun,
+  onResume,
+  onPlayFresh,
 }: {
   prefectureId: string;
   muted: boolean;
@@ -32,9 +36,13 @@ export function HomeScreen({
   onToggleStreamer: () => void;
   onPlay: () => void;
   onRanking: () => void;
+  onStats: () => void;
   onGuide: () => void;
   onChangePrefecture: () => void;
   onOpenLegal: (path: string) => void;
+  savedRun: boolean;
+  onResume: () => void;
+  onPlayFresh: () => void;
 }) {
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [offline, setOffline] = useState(false);
@@ -119,17 +127,31 @@ export function HomeScreen({
           <span>{ticker}</span>
         </div>
       </div>
-      <button type="button" className="play-btn" data-testid="play-button" onClick={onPlay}>
-        今日の挑戦をはじめる
-      </button>
+      {savedRun ? (
+        <>
+          <button type="button" className="play-btn" data-testid="resume-button" onClick={onResume}>
+            つづきから遊ぶ
+          </button>
+          <button type="button" className="choice" data-testid="play-button" onClick={onPlayFresh}>
+            最初から挑戦
+          </button>
+        </>
+      ) : (
+        <button type="button" className="play-btn" data-testid="play-button" onClick={onPlay}>
+          今日の挑戦をはじめる
+        </button>
+      )}
       <div className="home-actions">
         <button type="button" className="choice" onClick={onRanking}>
           都道府県ランキング
         </button>
-        <button type="button" className="choice guide" data-testid="guide-button" onClick={onGuide}>
-          配信歓迎・収益化OK
+        <button type="button" className="choice" data-testid="stats-button" onClick={onStats}>
+          戦績・実績
         </button>
       </div>
+      <button type="button" className="choice guide" data-testid="guide-button" onClick={onGuide}>
+        配信歓迎・収益化OK
+      </button>
       <button type="button" className="pref-chip" onClick={onChangePrefecture}>
         {mine?.name ?? '都道府県'}の代表として挑戦中 ▾
       </button>

@@ -1,6 +1,6 @@
 import type { RunEvent } from '../shared/leaderboard.ts';
 import { isPrefectureId } from '../shared/prefectures.ts';
-import { D1Store } from './d1-store.ts';
+import { D1Store, playerStats, restoreTransfer } from './d1-store.ts';
 import { ensureSchema } from './schema.ts';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
@@ -36,7 +36,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function handle(request: Request, store: D1Store): Promise<Response> {
+async function handle(request: Request, db: D1Database, store: D1Store): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
 
@@ -47,6 +47,21 @@ async function handle(request: Request, store: D1Store): Promise<Response> {
 
   if (request.method === 'GET' && path === '/api/leaderboard') {
     return json(await store.leaderboard(), 200, { 'cache-control': 'no-store' });
+  }
+
+  const statsMatch = path.match(/^\/api\/player\/([^/]+)\/stats$/);
+  if (request.method === 'GET' && statsMatch) {
+    const playerId = decodeURIComponent(statsMatch[1]);
+    if (!isId(playerId)) return json({ error: 'bad-request' }, 400);
+    return json(await playerStats(db, playerId), 200, { 'cache-control': 'no-store' });
+  }
+
+  if (request.method === 'POST' && path === '/api/transfer/restore') {
+    const body = await readBody(request);
+    if (typeof body.code !== 'string') return json({ error: 'bad-request' }, 400);
+    const profile = await restoreTransfer(db, body.code);
+    if (!profile) return json({ error: 'not-found' }, 404);
+    return json(profile);
   }
 
   if (request.method === 'POST' && path === '/api/player') {
@@ -101,7 +116,7 @@ export default {
     }
     try {
       await ensureSchema(env.DB);
-      return await handle(request, new D1Store(env.DB));
+      return await handle(request, env.DB, new D1Store(env.DB));
     } catch (error) {
       const status = typeof error === 'object' && error && 'status' in error ? Number(error.status) : 500;
       console.error(

@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS runs (
 
 CREATE INDEX IF NOT EXISTS idx_runs_date_pref ON runs (jst_date, prefecture);
 CREATE INDEX IF NOT EXISTS idx_runs_player_date ON runs (player_id, jst_date);
+
+CREATE TABLE IF NOT EXISTS player_codes (
+  code TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
 `;
 
 const SCHEMA_STATEMENTS = SCHEMA_SQL.split(';')

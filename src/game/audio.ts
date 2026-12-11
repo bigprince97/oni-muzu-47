@@ -9,13 +9,23 @@ class AudioEngine {
   private nextTime = 0;
   private noteIndex = 0;
   private timer = 0;
-  private resumePending = false;
+  private unlockBound = false;
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyGain();
     if (muted) this.stopBgm();
     else if (this.ctx) this.startBgm();
+  }
+
+  /** Unmute from a user gesture and play a short chime so sound is obviously back. */
+  unmuteAndChime(): void {
+    this.muted = false;
+    this.ensure();
+    this.playSilentUnlock();
+    this.applyGain();
+    this.chime();
+    this.startBgm();
   }
 
   duck(on: boolean): void {
@@ -94,19 +104,48 @@ class AudioEngine {
       this.ctx = ctx;
       this.master = master;
     }
-    this.resumeIfNeeded();
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
     return this.ctx;
   }
 
-  /** One in-flight resume. Later calls no-op while the context is already running. */
-  private resumeIfNeeded(): void {
+  /** iOS Safari only unlocks Web Audio from a gesture, and resume() must not be gated. */
+  installGlobalUnlock(): void {
+    if (this.unlockBound || typeof window === 'undefined') return;
+    this.unlockBound = true;
+    const events = ['touchend', 'click', 'pointerup', 'keydown'] as const;
+    const onUnlock = () => {
+      const ctx = this.ensure();
+      this.playSilentUnlock();
+      const detach = () => {
+        if (ctx.state !== 'running') return;
+        for (const name of events) window.removeEventListener(name, onUnlock);
+      };
+      if (ctx.state === 'suspended') void ctx.resume().then(detach).catch(() => undefined);
+      else detach();
+    };
+    for (const name of events) window.addEventListener(name, onUnlock);
+  }
+
+  private playSilentUnlock(): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state === 'running' || this.resumePending) return;
-    if (ctx.state !== 'suspended') return;
-    this.resumePending = true;
-    void ctx.resume().finally(() => {
-      this.resumePending = false;
-    });
+    if (!ctx) return;
+    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    try {
+      source.start();
+    } catch {
+      /* A second start on the same node is ignored. */
+    }
+  }
+
+  chime(): void {
+    const wasMuted = this.muted;
+    this.muted = false;
+    this.tone(523.25, 0.08, 'triangle', 0.08);
+    this.tone(659.25, 0.12, 'triangle', 0.07, 0.09);
+    this.muted = wasMuted;
   }
 
   private applyGain(): void {

@@ -6,11 +6,13 @@ import '@fontsource/m-plus-rounded-1c/latin-800.css';
 import '@fontsource/m-plus-rounded-1c/japanese-400.css';
 import '@fontsource/m-plus-rounded-1c/japanese-700.css';
 import '@fontsource/m-plus-rounded-1c/japanese-800.css';
+import { audio } from './game/audio.ts';
 import { preloadTileImages } from './game/icons.tsx';
 import { App } from './App.tsx';
 import './styles.css';
 
 preloadTileImages();
+audio.installGlobalUnlock();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('root missing');

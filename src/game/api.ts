@@ -57,6 +57,31 @@ export function savePlayer(playerId: string, prefectureId: string): Promise<{ ok
   });
 }
 
+export type PlayerProfile = {
+  playerId: string;
+  prefectureId: string | null;
+  transferCode: string;
+  totalAttempts: number;
+  totalClears: number;
+  clearRate: number;
+  bestClearMs: number | null;
+  currentStreakDays: number;
+  maxStreakDays: number;
+  todayAttempts: number;
+  todayCleared: boolean;
+};
+
+export function fetchPlayerStats(playerId: string): Promise<PlayerProfile> {
+  return request<PlayerProfile>(`/api/player/${encodeURIComponent(playerId)}/stats`);
+}
+
+export function restoreTransfer(code: string): Promise<PlayerProfile> {
+  return request<PlayerProfile>('/api/transfer/restore', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+}
+
 export function postRun(body: {
   playerId: string;
   prefectureId: string;

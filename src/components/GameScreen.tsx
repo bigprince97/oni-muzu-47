@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
+import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
+import { clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
 import { audio } from '../game/audio.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
@@ -28,6 +30,20 @@ import { AdOverlay, ResultModal } from './Overlays.tsx';
 type Phase = 'play' | 'stage1clear' | 'win' | 'over' | 'ad';
 type Bit = { id: number; x: number; y: number; dx: number; dy: number; color: string };
 
+function gameFromSave(save: Stage2Save): GameState {
+  return {
+    stage: 2,
+    tiles: save.tiles.map((tile) => ({ ...tile })),
+    tray: save.tray.map((item) => ({ ...item })),
+    holding: save.holding.map((item) => ({ ...item })),
+    powers: { ...save.powers },
+    reviveAvailable: save.reviveAvailable,
+    undoSnapshot: null,
+    moves: save.moves,
+    recordHistory: true,
+  };
+}
+
 function bumpAttempt(): number {
   const next = Number(sessionStorage.getItem('om47_attempts') || '0') + 1;
   sessionStorage.setItem('om47_attempts', String(next));
@@ -43,6 +59,7 @@ export function GameScreen({
   onExit,
   onToast,
   onOpenRanking,
+  resume = null,
 }: {
   playerId: string;
   prefectureId: string;
@@ -52,13 +69,14 @@ export function GameScreen({
   onExit: () => void;
   onToast: (message: string) => void;
   onOpenRanking: () => void;
+  resume?: Stage2Save | null;
 }) {
-  const [game, setGame] = useState<GameState>(() => createGame(generateStage1(), 1));
+  const [game, setGame] = useState<GameState>(() => (resume ? gameFromSave(resume) : createGame(generateStage1(), 1)));
   const [phase, setPhase] = useState<Phase>('play');
-  const [runId, setRunId] = useState<string | null>(null);
+  const [runId, setRunId] = useState<string | null>(resume?.runId ?? null);
   const [attempt, setAttempt] = useState(0);
-  const [puzzleDate, setPuzzleDate] = useState(jstDateString);
-  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [puzzleDate, setPuzzleDate] = useState(resume?.date ?? jstDateString);
+  const [startedAt, setStartedAt] = useState(() => (resume ? Date.now() - resume.elapsedMs : Date.now()));
   const [now, setNow] = useState(() => Date.now());
   const [frozen, setFrozen] = useState<number | null>(null);
   const [shakeId, setShakeId] = useState<string | null>(null);
@@ -247,12 +265,16 @@ export function GameScreen({
     setNow(time);
     setFrozen(null);
     setPuzzleDate(date);
-    setRunId(crypto.randomUUID());
+    const id = crypto.randomUUID();
+    runRef.current = id;
+    setRunId(id);
     setAttempt(bumpAttempt());
-    commit(createGame(tiles, 2));
+    const next = createGame(tiles, 2);
+    commit(next);
     setPhaseNow('play');
     comboRef.current = 0;
     lastMatchRef.current = 0;
+    remember(next, date);
   }
 
   function noteClear(step: StepResult) {
@@ -278,7 +300,32 @@ export function GameScreen({
     setFloater({ id: stamp, text: combo >= 2 ? `コンボ ×${combo}` : '3つ揃った！' });
     audio.clear(combo);
     spawnBurst('match');
+    addTilesCleared(step.matched.length);
     navigator.vibrate?.([12, 30, 12]);
+  }
+
+  function remember(state: GameState, date = puzzleDate) {
+    if (state.stage !== 2 || !runRef.current) return;
+    const today = jstDateString();
+    if (date !== today || outcome(state) !== 'playing') {
+      clearStage2Save(localStorage);
+      return;
+    }
+    writeStage2Save(
+      localStorage,
+      {
+        date,
+        runId: runRef.current,
+        tiles: state.tiles,
+        tray: state.tray,
+        holding: state.holding,
+        powers: state.powers,
+        reviveAvailable: state.reviveAvailable,
+        moves: state.moves,
+        elapsedMs: Math.max(0, Date.now() - startedRef.current),
+      },
+      today,
+    );
   }
 
   function settle(step: StepResult) {
@@ -291,16 +338,21 @@ export function GameScreen({
         audio.stageClear();
         setPhaseNow('stage1clear');
       } else {
+        if (step.state.reviveAvailable) markNoReviveClear();
         audio.victory();
         spawnBurst('win');
         setPhaseNow('win');
+        clearStage2Save(localStorage);
         void report('clear', 0, spent);
       }
       return;
     }
     audio.fail();
     setPhaseNow('over');
-    if (step.state.stage === 2) void report('fail', tilesRemaining(step.state), spent);
+    if (step.state.stage === 2) {
+      clearStage2Save(localStorage);
+      void report('fail', tilesRemaining(step.state), spent);
+    }
   }
 
   /** Logical tray drops a finished triple before the next tap is applied. */
@@ -311,6 +363,7 @@ export function GameScreen({
     if (from && step.placed && step.matched.length === 0) setFly({ uid: step.placed.uid, from });
     noteClear(step);
     settle(step);
+    if (outcome(step.state) === 'playing') remember(step.state);
   }
 
   function onPick(id: string) {
@@ -346,6 +399,7 @@ export function GameScreen({
     if (step.error === 'empty') return onToast('トレイが空だよ');
     audio.swoosh();
     commit(step.state);
+    remember(step.state);
   }
 
   function onUndo() {
@@ -361,6 +415,7 @@ export function GameScreen({
       setPhaseNow('play');
       setFrozen(null);
     }
+    remember(step.state);
   }
 
   function onShuffle() {
@@ -373,6 +428,7 @@ export function GameScreen({
     setShuffling(true);
     audio.swoosh();
     commit(step.state);
+    remember(step.state);
     window.setTimeout(() => {
       shufflingRef.current = false;
       if (mounted.current) setShuffling(false);
@@ -390,6 +446,7 @@ export function GameScreen({
     commit(step.state);
     setPhaseNow('play');
     setFrozen(null);
+    remember(step.state);
   }
 
   function onRevive() {

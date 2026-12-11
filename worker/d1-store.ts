@@ -1,6 +1,8 @@
 import { jstDateString } from '../shared/jst.ts';
 import type { Leaderboard, RunEvent, Stats } from '../shared/leaderboard.ts';
+import { computePlayerStats, type PlayerProfile } from '../shared/player-stats.ts';
 import { PREFECTURES, isPrefectureId } from '../shared/prefectures.ts';
+import { generateTransferCode, normalizeTransferCode } from '../shared/transfer.ts';
 
 const DAILY_START_LIMIT = 40;
 
@@ -174,4 +176,49 @@ function assembleLeaderboard(
       totalRank: totalRank.get(row.id) ?? 47,
     })),
   };
+}
+
+export async function ensureTransferCode(db: D1Database, playerId: string): Promise<string> {
+  const existing = await db.prepare('SELECT code FROM player_codes WHERE player_id = ?').bind(playerId).first<{ code: string }>();
+  if (existing?.code) return existing.code;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = generateTransferCode();
+    try {
+      await db
+        .prepare('INSERT INTO player_codes (code, player_id, created_at) VALUES (?, ?, ?)')
+        .bind(code, playerId, new Date().toISOString())
+        .run();
+      return code;
+    } catch {
+      const raced = await db.prepare('SELECT code FROM player_codes WHERE player_id = ?').bind(playerId).first<{ code: string }>();
+      if (raced?.code) return raced.code;
+    }
+  }
+  throw new Error('transfer-code');
+}
+
+export async function playerStats(db: D1Database, playerId: string, now = new Date()): Promise<PlayerProfile> {
+  const transferCode = await ensureTransferCode(db, playerId);
+  const player = await db.prepare('SELECT prefecture FROM players WHERE id = ?').bind(playerId).first<{ prefecture: string }>();
+  const rows = await db
+    .prepare(
+      `SELECT jst_date AS jstDate, cleared, elapsed_ms AS elapsedMs
+       FROM runs WHERE player_id = ? AND started = 1`,
+    )
+    .bind(playerId)
+    .all<{ jstDate: string; cleared: number; elapsedMs: number | null }>();
+  return {
+    playerId,
+    prefectureId: player?.prefecture ?? null,
+    transferCode,
+    ...computePlayerStats(rows.results, jstDateString(now)),
+  };
+}
+
+export async function restoreTransfer(db: D1Database, rawCode: string, now = new Date()): Promise<PlayerProfile | null> {
+  const code = normalizeTransferCode(rawCode);
+  if (!code) return null;
+  const row = await db.prepare('SELECT player_id FROM player_codes WHERE code = ?').bind(code).first<{ player_id: string }>();
+  if (!row) return null;
+  return playerStats(db, row.player_id, now);
 }
