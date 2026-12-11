@@ -9,6 +9,7 @@ class AudioEngine {
   private nextTime = 0;
   private noteIndex = 0;
   private timer = 0;
+  private resumePending = false;
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -23,8 +24,7 @@ class AudioEngine {
   }
 
   unlock(): void {
-    const ctx = this.ensure();
-    if (ctx.state === 'suspended') void ctx.resume();
+    this.ensure();
     if (!this.muted) this.startBgm();
   }
 
@@ -94,8 +94,19 @@ class AudioEngine {
       this.ctx = ctx;
       this.master = master;
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.resumeIfNeeded();
     return this.ctx;
+  }
+
+  /** One in-flight resume. Later calls no-op while the context is already running. */
+  private resumeIfNeeded(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running' || this.resumePending) return;
+    if (ctx.state !== 'suspended') return;
+    this.resumePending = true;
+    void ctx.resume().finally(() => {
+      this.resumePending = false;
+    });
   }
 
   private applyGain(): void {

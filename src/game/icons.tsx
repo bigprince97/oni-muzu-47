@@ -40,6 +40,17 @@ export const ICONS: IconDef[] = [
   { id: 'daifuku', name: 'いちご大福', src: daifuku },
 ];
 
+/** Decode every food tile once so newly uncovered cards do not hitch on first paint. */
+export function preloadTileImages(): void {
+  if (typeof Image === 'undefined') return;
+  for (const icon of ICONS) {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = icon.src;
+    if (typeof image.decode === 'function') void image.decode().catch(() => undefined);
+  }
+}
+
 export function iconName(type: number): string {
   return ICONS[type]?.name ?? 'タイル';
 }
