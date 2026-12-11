@@ -13,6 +13,8 @@ export type TrayGhost = {
   startedAt: number;
   /** Fixed CSS delay so a later render does not restart the clear animation. */
   delayMs?: number;
+  /** Horizontal thud in px. Omitted when reduced motion is on. */
+  shakePx?: number;
 };
 
 export function isGhostVisible(ghost: TrayGhost, now: number): boolean {

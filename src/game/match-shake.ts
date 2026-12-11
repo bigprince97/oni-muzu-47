@@ -1,0 +1,35 @@
+/** A short thud at the start of a triple clear. Overlaps the 250ms hold. */
+export const MATCH_SHAKE_MS = 200;
+
+export function tileShakePx(combo: number): number {
+  if (combo >= 3) return 5;
+  if (combo >= 2) return 4;
+  return 3;
+}
+
+export function trayShakePx(combo: number): number {
+  return combo >= 3 ? 3 : 2;
+}
+
+export function hapticMs(combo: number): number {
+  return combo >= 2 ? 40 : 34;
+}
+
+export function shouldShake(reducedMotion: boolean): boolean {
+  return !reducedMotion;
+}
+
+/** One short pulse. Missing or throwing vibrate (iPhone Safari) is ignored. */
+export function pulseMatchHaptic(
+  combo: number,
+  vibrate: ((pattern: number | number[]) => boolean) | null | undefined = typeof navigator === 'undefined'
+    ? undefined
+    : navigator.vibrate?.bind(navigator),
+): void {
+  try {
+    if (typeof vibrate !== 'function') return;
+    vibrate(hapticMs(combo));
+  } catch {
+    /* This browser has no haptic API. */
+  }
+}

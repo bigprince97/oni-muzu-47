@@ -7,6 +7,7 @@ import { postRun } from '../game/api.ts';
 import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
 import { STAGE2_SAVE_VERSION, clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
+import { MATCH_SHAKE_MS, pulseMatchHaptic, shouldShake, tileShakePx, trayShakePx } from '../game/match-shake.ts';
 import { CLEAR_TOTAL_MS, arrangeTray, ghostsForMatch, visibleGhosts, type TrayGhost } from '../game/tray-clear.ts';
 import {
   FLY_MS,
@@ -166,13 +167,22 @@ function TraySlots({
             {ghost ? (
               <div className={`tray-ghost-anchor ${arranged.raised.has(ghost.uid) ? 'raised' : ''}`}>
                 <div
-                  className={`tray-ghost${hiddenUids.has(ghost.uid) ? ' inbound' : ''}`}
-                  data-testid="tray-ghost"
-                  data-type={ghost.type}
-                  data-slot={ghost.slot}
-                  style={{ animationDelay: `${ghost.delayMs ?? 0}ms` }}
+                  className={`tray-ghost-shake${ghost.shakePx ? ' match-shake' : ''}`}
+                  style={
+                    ghost.shakePx
+                      ? { animationDelay: `${ghost.delayMs ?? 0}ms`, ['--shake' as string]: `${ghost.shakePx}px` }
+                      : undefined
+                  }
                 >
-                  <TileGlyph type={ghost.type} />
+                  <div
+                    className={`tray-ghost${hiddenUids.has(ghost.uid) ? ' inbound' : ''}`}
+                    data-testid="tray-ghost"
+                    data-type={ghost.type}
+                    data-slot={ghost.slot}
+                    style={{ animationDelay: `${ghost.delayMs ?? 0}ms` }}
+                  >
+                    <TileGlyph type={ghost.type} />
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -239,6 +249,7 @@ export function GameScreen({
   const [shuffling, setShuffling] = useState(false);
   const [ghosts, setGhosts] = useState<TrayGhost[]>([]);
   const [flies, setFlies] = useState<TileFly[]>([]);
+  const [trayThud, setTrayThud] = useState<{ id: number; delay: number; px: number } | null>(null);
   const [floater, setFloater] = useState<{ id: number; text: string } | null>(null);
   const { lang, t } = useI18n();
   const [bits, setBits] = useState<Bit[]>([]);
@@ -404,8 +415,27 @@ export function GameScreen({
     if (step.matched.length === 0) return;
     const now = Date.now();
     const delay = clearDelayForFly(Boolean(step.placed && fliesRef.current.some((fly) => fly.uid === step.placed?.uid)));
+    const stamp = Date.now();
+    const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
+    comboRef.current = combo;
+    lastMatchRef.current = stamp;
+    const shake = shouldShake(prefersReducedMotion()) ? tileShakePx(combo) : 0;
+    if (shake > 0) {
+      const thud = { id: stamp, delay, px: trayShakePx(combo) };
+      setTrayThud(thud);
+      window.setTimeout(() => {
+        if (!mounted.current) return;
+        setTrayThud((current) => (current?.id === stamp ? null : current));
+      }, delay + MATCH_SHAKE_MS);
+    }
+    const buzz = () => {
+      if (!mounted.current) return;
+      pulseMatchHaptic(combo);
+    };
+    if (delay > 0) window.setTimeout(buzz, delay);
+    else buzz();
     const born = ghostsForMatch(step.presentationTray, step.matched, ghostsRef.current, slotMemory.current, now).map(
-      (ghost) => ({ ...ghost, startedAt: now + delay, delayMs: delay }),
+      (ghost) => ({ ...ghost, startedAt: now + delay, delayMs: delay, shakePx: shake || undefined }),
     );
     const nextGhosts = [...visibleGhosts(ghostsRef.current, now), ...born];
     ghostsRef.current = nextGhosts;
@@ -418,15 +448,10 @@ export function GameScreen({
         return alive;
       });
     }, CLEAR_TOTAL_MS + delay);
-    const stamp = Date.now();
-    const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
-    comboRef.current = combo;
-    lastMatchRef.current = stamp;
     setFloater({ id: stamp, text: combo >= 2 ? t('combo', { n: combo }) : t('matched') });
     audio.clear(combo);
     spawnBurst('match');
     addTilesCleared(step.matched.length);
-    navigator.vibrate?.([12, 30, 12]);
   }
 
   function remember(state: GameState, date = puzzleDate) {
@@ -746,7 +771,14 @@ export function GameScreen({
           ))}
         </div>
       </div>
-      <div className={`tray-wrap ${game.tray.length >= 6 ? 'danger' : ''}`}>
+      <div
+        className={`tray-wrap ${game.tray.length >= 6 ? 'danger' : ''} ${trayThud ? 'match-shake' : ''}`}
+        style={
+          trayThud
+            ? { animationDelay: `${trayThud.delay}ms`, ['--shake' as string]: `${trayThud.px}px` }
+            : undefined
+        }
+      >
         {floater ? (
           <div key={floater.id} className="combo-pop">
             {floater.text}

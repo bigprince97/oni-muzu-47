@@ -469,6 +469,15 @@ button { cursor: pointer; }
   pointer-events: none;
   overflow: visible;
 }
+.tray-ghost-shake {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tray-wrap.match-shake,
+.tray-ghost-shake.match-shake {
+  animation: match-thud 200ms linear both;
+}
 .tray-ghost-anchor.raised { transform: translateY(-72%); }
 .tray-ghost {
   position: absolute;
@@ -639,6 +648,14 @@ button { cursor: pointer; }
 @keyframes hint { 50% { transform: translateY(-4px); } }
 @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @keyframes wobble { 30% { transform: rotate(-5deg) scale(0.94); } 60% { transform: rotate(4deg) scale(1.04); } }
+@keyframes match-thud {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(var(--shake, 4px)); }
+  36% { transform: translateX(calc(var(--shake, 4px) * -1)); }
+  54% { transform: translateX(calc(var(--shake, 4px) * 0.65)); }
+  72% { transform: translateX(calc(var(--shake, 4px) * -0.4)); }
+  86% { transform: translateX(calc(var(--shake, 4px) * 0.15)); }
+}
 @keyframes match-clear {
   0%, 38.5% { transform: scale(1); opacity: 1; filter: brightness(1); }
   54% { transform: scale(1.18); opacity: 1; filter: brightness(1.45); }
