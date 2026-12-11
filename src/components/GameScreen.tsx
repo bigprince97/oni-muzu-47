@@ -13,6 +13,7 @@ import {
   FLY_MS,
   clearDelayForFly,
   destinationSlot,
+  flyMotion,
   prefersReducedMotion,
   visibleFlies,
   type FlyRect,
@@ -63,18 +64,8 @@ function FlyLayer({ flies }: { flies: readonly TileFly[] }) {
       const dest = readRect(target);
       if (!dest || fly.from.width <= 0) continue;
       started.current.add(fly.id);
-      const scale = dest.width / fly.from.width;
-      node.animate(
-        [
-          { transform: `translate3d(${fly.from.left}px, ${fly.from.top}px, 0) scale(1)` },
-          {
-            transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale * 1.06})`,
-            offset: 0.84,
-          },
-          { transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale})` },
-        ],
-        { duration: FLY_MS, easing: 'ease-out', fill: 'forwards' },
-      );
+      const motion = flyMotion(fly.from, dest);
+      node.animate(motion.keyframes, { duration: motion.duration, fill: motion.fill });
     }
   }, [flies]);
 

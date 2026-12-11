@@ -1,8 +1,39 @@
 import type { TrayItem } from './logic.ts';
 import { arrangeTray, type TrayGhost } from './tray-clear.ts';
 
-/** Board-to-tray flight. Short enough that the tap still feels instant. */
-export const FLY_MS = 200;
+/** Board-to-tray flight. Long enough to follow the card, still not a click lock. */
+export const FLY_MS = 400;
+
+/** Leaves gently, arrives softly. A short scale settle after this is the bounce. */
+export const FLY_EASE = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
+
+export type FlyKeyframe = {
+  transform: string;
+  offset?: number;
+  easing?: string;
+};
+
+/** Travel, a light scale bounce, then the exact slot so the real tile can take over. */
+export function flyMotion(from: FlyRect, dest: FlyRect): { keyframes: FlyKeyframe[]; duration: number; fill: 'forwards' } {
+  const scale = dest.width / from.width;
+  const landed = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale})`;
+  return {
+    keyframes: [
+      {
+        transform: `translate3d(${from.left}px, ${from.top}px, 0) scale(1)`,
+        easing: FLY_EASE,
+      },
+      {
+        transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale * 1.04})`,
+        offset: 0.88,
+        easing: 'ease-out',
+      },
+      { transform: landed },
+    ],
+    duration: FLY_MS,
+    fill: 'forwards',
+  };
+}
 
 export type FlyRect = { left: number; top: number; width: number; height: number };
 

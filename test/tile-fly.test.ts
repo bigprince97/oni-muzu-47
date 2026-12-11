@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame, pickTile, placeInTray, type TrayItem } from '../src/game/logic.ts';
 import { CLEAR_TOTAL_MS, visibleGhosts } from '../src/game/tray-clear.ts';
-import { FLY_MS, clearDelayForFly, destinationSlot, visibleFlies, type TileFly } from '../src/game/tile-fly.ts';
+import { FLY_EASE, FLY_MS, clearDelayForFly, destinationSlot, flyMotion, visibleFlies, type TileFly } from '../src/game/tile-fly.ts';
 
 function item(uid: string, type: number): TrayItem {
   return { uid, type, sourceId: uid };
 }
 
-test('a pick updates the tray immediately and the fly is removed after 200ms', () => {
+test('a pick updates the tray immediately and the fly is removed after 400ms', () => {
   const tiles = [1, 2, 1].map((type, index) => ({
     id: `t${index}`,
     type,
@@ -42,11 +42,20 @@ test('a pick updates the tray immediately and the fly is removed after 200ms', (
     holdId: null,
     startedAt: now,
   };
+  assert.equal(FLY_MS, 400);
+  assert.ok(FLY_MS >= 380 && FLY_MS <= 420);
   assert.equal(visibleFlies([fly], now).length, 1);
   assert.equal(visibleFlies([fly], now + FLY_MS - 1).length, 1);
   assert.equal(visibleFlies([fly], now + FLY_MS).length, 0);
   assert.equal(clearDelayForFly(true), FLY_MS);
   assert.equal(clearDelayForFly(false), 0);
+
+  const motion = flyMotion(fly.from, { left: 12, top: 400, width: 64, height: 64 });
+  assert.equal(motion.duration, FLY_MS);
+  assert.equal(motion.keyframes[0]?.easing, FLY_EASE);
+  assert.equal(motion.keyframes[1]?.offset, 0.88);
+  assert.equal(motion.keyframes[1]?.transform, 'translate3d(12px, 400px, 0) scale(1.04)');
+  assert.equal(motion.keyframes[2]?.transform, 'translate3d(12px, 400px, 0) scale(1)');
 
   const ghosts = step.presentationTray.map((entry, index) => ({
     uid: entry.uid,
