@@ -3,6 +3,7 @@ import { fetchLeaderboard, type Leaderboard } from '../game/api.ts';
 import { ICONS, TileGlyph, DarumaMascot } from '../game/icons.tsx';
 import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
+import { LegalFooter } from './LegalPages.tsx';
 import { MuteButton } from './MuteButton.tsx';
 
 function rateLabel(attempts: number, clearRate: number): string {
@@ -21,6 +22,7 @@ export function HomeScreen({
   onRanking,
   onGuide,
   onChangePrefecture,
+  onOpenLegal,
 }: {
   prefectureId: string;
   muted: boolean;
@@ -32,6 +34,7 @@ export function HomeScreen({
   onRanking: () => void;
   onGuide: () => void;
   onChangePrefecture: () => void;
+  onOpenLegal: (path: string) => void;
 }) {
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [offline, setOffline] = useState(false);
@@ -142,6 +145,7 @@ export function HomeScreen({
         </label>
       </div>
       <p className="rules">上のタイルをどかさないと下は取れない。トレイは7マス、同じ絵が3つで消える。0:00（日本時間）に全国の問題が入れ替わるよ。</p>
+      <LegalFooter onNavigate={onOpenLegal} />
     </section>
   );
 }

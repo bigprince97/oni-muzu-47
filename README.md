@@ -34,6 +34,21 @@ npm run cf:deploy
 
 - 当日の問題は `Asia/Tokyo` の日付を種にした決定的な生成です
 - 排行榜 API: `GET /api/leaderboard`、`POST /api/player`、`POST /api/runs`
-- 広告の差し込み口は `src/game/ads.ts` の `requestRewardedAd`
+- 広告の差し込み口は `src/game/ads.ts`。`VITE_ADSENSE_CLIENT` が無いときは 3 秒のサンプル広告に戻ります
+- 規約ページ: `/privacy` `/terms` `/contact`（Workers の SPA フォールバックで `index.html` を返します）
+
+## AdSense / H5 Games Ads
+
+審査用の `public/ads.txt` はプレースホルダです。承認後に Publisher ID を書き換えてください。
+
+```bash
+# .env.production など。クライアント ID は ca-pub- から始まります
+VITE_ADSENSE_CLIENT=ca-pub-xxxxxxxxxxxxxxxx
+VITE_ADSENSE_TEST_MODE=true
+VITE_CONTACT_EMAIL=hello@example.com
+npm run build
+```
+
+`VITE_ADSENSE_TEST_MODE=true` のとき、広告スクリプトに `data-adbreak-test="on"` を付けます。`public/ads.txt` の `pub-0000000000000000` を、承認された Publisher ID（`pub-` の後ろはクライアント ID の数字）に置き換えてからデプロイします。
 
 配信・収益化はゲーム内のガイドラインどおり歓迎しています。

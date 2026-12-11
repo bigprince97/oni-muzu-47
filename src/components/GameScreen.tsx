@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
-import { requestRewardedAd } from '../game/ads.ts';
+import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
 import { audio } from '../game/audio.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
@@ -379,8 +379,32 @@ export function GameScreen({
     }, 480);
   }
 
+  function grantRevive() {
+    const step = revive(gameRef.current);
+    if (step.error) {
+      setPhaseNow('over');
+      onToast('退避できるタイルがなかった');
+      return;
+    }
+    audio.swoosh();
+    commit(step.state);
+    setPhaseNow('play');
+    setFrozen(null);
+  }
+
   function onRevive() {
     if (!gameRef.current.reviveAvailable || phaseRef.current !== 'over') return;
+    if (liveRewardedAdsEnabled()) {
+      void requestRewardedAd().then((rewarded) => {
+        if (!mounted.current) return;
+        if (!rewarded) {
+          setPhaseNow('over');
+          return;
+        }
+        grantRevive();
+      });
+      return;
+    }
     audio.duck(true);
     setPhaseNow('ad');
   }
@@ -392,16 +416,7 @@ export function GameScreen({
       setPhaseNow('over');
       return;
     }
-    const step = revive(gameRef.current);
-    if (step.error) {
-      setPhaseNow('over');
-      onToast('退避できるタイルがなかった');
-      return;
-    }
-    audio.swoosh();
-    commit(step.state);
-    setPhaseNow('play');
-    setFrozen(null);
+    grantRevive();
   }
 
   async function onCopy() {
