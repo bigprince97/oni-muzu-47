@@ -62,7 +62,24 @@ button { cursor: pointer; }
 .brand-mini { font-weight: 800; letter-spacing: -0.03em; }
 .brand-mini span { color: var(--red); }
 
-.home { padding: 8px 14px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
+.screen.home {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 12px 14px calc(20px + env(safe-area-inset-bottom));
+}
+.screen.home > * { flex: none; flex-shrink: 0; }
+.screen.home .topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  min-height: 44px;
+}
+.screen.home .top-cluster { justify-self: start; }
+.screen.home .brand-mini { justify-self: center; text-align: center; }
+.screen.home .topbar > .icon-btn { justify-self: end; }
 .shop-sign {
   position: relative;
   background: var(--red);
@@ -93,7 +110,7 @@ button { cursor: pointer; }
 }
 .shop-sign h1 { margin: 4px 0 0; font-size: 40px; line-height: 1; font-weight: 800; letter-spacing: -0.04em; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.12); }
 .shop-sign .subhead { margin: 2px 0 0; font-size: 18px; font-weight: 800; }
-.tagline { margin: 6px 0 0; text-align: center; font-weight: 800; font-size: 13px; }
+.tagline { margin: 0; text-align: center; font-weight: 800; font-size: 13px; }
 .stamp {
   position: absolute;
   right: -4px;
@@ -111,7 +128,14 @@ button { cursor: pointer; }
   line-height: 1.15;
   transform: rotate(12deg);
 }
-.parade { overflow: hidden; border-radius: 14px; }
+.parade {
+  height: 46px;
+  flex: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+}
 .parade-track { display: flex; gap: 6px; width: max-content; animation: parade 22s linear infinite; }
 .parade-tile {
   width: 42px;
@@ -124,7 +148,9 @@ button { cursor: pointer; }
   overflow: hidden;
   box-shadow: 0 3px 0 rgba(120, 65, 25, 0.22);
 }
-.hero-row { display: grid; grid-template-columns: 118px 1fr; gap: 10px; min-height: 0; align-items: center; }
+.hero-row { flex: none; display: flex; align-items: center; gap: 10px; }
+.hero-row .mascot { width: 108px; height: auto; flex: none; }
+.hero-row .rate-card { flex: 1; min-width: 0; }
 .mascot { width: 100%; height: auto; }
 .rate-card, .panel {
   background: rgba(255, 253, 248, 0.92);
@@ -144,6 +170,10 @@ button { cursor: pointer; }
 .rate-card strong { display: block; font-size: 32px; line-height: 1.1; font-weight: 800; letter-spacing: -0.04em; }
 .rate-card small, .fine { color: #7a6556; font-size: 12px; }
 .ticker {
+  flex: none;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
   overflow: hidden;
   background: #fff;
   border-radius: 999px;
@@ -153,7 +183,9 @@ button { cursor: pointer; }
 .ticker-track { display: flex; width: max-content; animation: ticker 18s linear infinite; font-weight: 800; font-size: 13px; }
 .ticker-track span { padding-right: 40px; white-space: nowrap; }
 .play-btn {
-  height: 58px;
+  flex: none;
+  min-height: 54px;
+  height: 54px;
   border: 0;
   border-radius: 18px;
   background: linear-gradient(180deg, #ff5d50, #e0271c);
@@ -164,6 +196,8 @@ button { cursor: pointer; }
 }
 .play-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 #9d120c; }
 .home-actions, .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.screen.home > .choice,
+.screen.home .home-actions .choice { min-height: 44px; }
 .choice, .ghost-btn, .text-btn {
   min-height: 46px;
   border-radius: 14px;
@@ -269,7 +303,12 @@ button { cursor: pointer; }
 }
 .pref-grid button.on, .pref-grid button:active { background: var(--red); color: white; border-color: var(--red); }
 
-.game { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); gap: 6px; }
+.screen.game {
+  overflow: hidden;
+  padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+  gap: 6px;
+}
+.screen.game > :not(.table-wrap) { flex: none; }
 .stage-pill {
   display: flex;
   justify-content: space-between;
@@ -594,10 +633,9 @@ button { cursor: pointer; }
 }
 @media (max-height: 700px) {
   .shop-sign h1 { font-size: 32px; }
-  .hero-row { grid-template-columns: 84px 1fr; }
+  .hero-row .mascot { width: 92px; }
   .rate-card strong { font-size: 26px; }
-  .play-btn { height: 50px; font-size: 18px; }
-  .parade-tile { width: 34px; height: 34px; }
+  .screen.home .play-btn { min-height: 54px; height: 54px; font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
