@@ -460,6 +460,8 @@ button { cursor: pointer; }
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+.tray-tile.in-flight,
+.hold-tile.in-flight { opacity: 0; animation: none; }
 .tray-ghost-anchor {
   position: absolute;
   inset: 0;
@@ -474,6 +476,25 @@ button { cursor: pointer; }
   border-radius: 10px;
   overflow: visible;
   animation: match-clear 650ms linear forwards;
+}
+.tray-ghost.inbound { opacity: 0; }
+.fly-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+  overflow: visible;
+}
+.fly-tile {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1001;
+  pointer-events: none;
+  transform-origin: 0 0;
+  border-radius: 18%;
+  overflow: hidden;
+  will-change: transform;
 }
 .tray-ghost::after {
   content: "";

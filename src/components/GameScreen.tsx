@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { jstDateString } from '../../shared/jst.ts';
 import { formatDateLabel, getLang, translate, useI18n } from '../i18n.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
@@ -7,6 +8,15 @@ import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
 import { STAGE2_SAVE_VERSION, clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
 import { CLEAR_TOTAL_MS, arrangeTray, ghostsForMatch, visibleGhosts, type TrayGhost } from '../game/tray-clear.ts';
+import {
+  FLY_MS,
+  clearDelayForFly,
+  destinationSlot,
+  prefersReducedMotion,
+  visibleFlies,
+  type FlyRect,
+  type TileFly,
+} from '../game/tile-fly.ts';
 import { audio } from '../game/audio.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
@@ -31,14 +41,76 @@ import { LangButton } from './LangButton.tsx';
 import { MuteButton } from './MuteButton.tsx';
 import { AdOverlay, ResultModal } from './Overlays.tsx';
 
+function readRect(element: Element | null): FlyRect | null {
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+function FlyLayer({ flies }: { flies: readonly TileFly[] }) {
+  const started = useRef(new Set<string>());
+
+  useLayoutEffect(() => {
+    for (const fly of flies) {
+      if (started.current.has(fly.id)) continue;
+      const node = document.querySelector<HTMLElement>(`[data-fly-id="${fly.id}"]`);
+      if (!node) continue;
+      const target = fly.holdId
+        ? document.getElementById(fly.holdId)
+        : document.querySelector<HTMLElement>(`[data-slot="${fly.slot}"]`);
+      const dest = readRect(target);
+      if (!dest || fly.from.width <= 0) continue;
+      started.current.add(fly.id);
+      const scale = dest.width / fly.from.width;
+      node.animate(
+        [
+          { transform: `translate3d(${fly.from.left}px, ${fly.from.top}px, 0) scale(1)` },
+          {
+            transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale * 1.06})`,
+            offset: 0.84,
+          },
+          { transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale})` },
+        ],
+        { duration: FLY_MS, easing: 'ease-out', fill: 'forwards' },
+      );
+    }
+  }, [flies]);
+
+  if (flies.length === 0 || typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="fly-layer" data-testid="fly-layer">
+      {flies.map((fly) => (
+        <div
+          key={fly.id}
+          className="fly-tile"
+          data-testid="fly-tile"
+          data-fly-id={fly.id}
+          data-type={fly.type}
+          style={{
+            width: fly.from.width,
+            height: fly.from.height,
+            transform: `translate3d(${fly.from.left}px, ${fly.from.top}px, 0) scale(1)`,
+          }}
+        >
+          <TileGlyph type={fly.type} />
+        </div>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
 function TraySlots({
   tray,
   ghosts,
   slotMemory,
+  hiddenUids,
 }: {
   tray: readonly TrayItem[];
   ghosts: readonly TrayGhost[];
   slotMemory: { current: Map<string, number> };
+  hiddenUids: ReadonlySet<string>;
 }) {
   const positions = useRef(new Map<string, DOMRect>());
   const arranged = arrangeTray(tray, ghosts, Date.now(), slotMemory.current);
@@ -83,13 +155,23 @@ function TraySlots({
         return (
           <div key={index} className={`slot ${index === 6 && tray.length === 6 ? 'last-chance' : ''}`} data-slot={index}>
             {item ? (
-              <div className="tray-tile" data-tray-uid={item.uid} data-type={item.type}>
+              <div
+                className={`tray-tile${hiddenUids.has(item.uid) ? ' in-flight' : ''}`}
+                data-tray-uid={item.uid}
+                data-type={item.type}
+              >
                 <TileGlyph type={item.type} />
               </div>
             ) : null}
             {ghost ? (
               <div className={`tray-ghost-anchor ${arranged.raised.has(ghost.uid) ? 'raised' : ''}`}>
-                <div className="tray-ghost" data-testid="tray-ghost" data-type={ghost.type} data-slot={ghost.slot}>
+                <div
+                  className={`tray-ghost${hiddenUids.has(ghost.uid) ? ' inbound' : ''}`}
+                  data-testid="tray-ghost"
+                  data-type={ghost.type}
+                  data-slot={ghost.slot}
+                  style={{ animationDelay: `${ghost.delayMs ?? 0}ms` }}
+                >
                   <TileGlyph type={ghost.type} />
                 </div>
               </div>
@@ -156,6 +238,7 @@ export function GameScreen({
   const [shakeId, setShakeId] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState(false);
   const [ghosts, setGhosts] = useState<TrayGhost[]>([]);
+  const [flies, setFlies] = useState<TileFly[]>([]);
   const [floater, setFloater] = useState<{ id: number; text: string } | null>(null);
   const { lang, t } = useI18n();
   const [bits, setBits] = useState<Bit[]>([]);
@@ -174,6 +257,7 @@ export function GameScreen({
   const lastMatchRef = useRef(0);
   const slotMemory = useRef(new Map<string, number>());
   const ghostsRef = useRef<TrayGhost[]>([]);
+  const fliesRef = useRef<TileFly[]>([]);
 
   useEffect(() => {
     mounted.current = true;
@@ -269,6 +353,8 @@ export function GameScreen({
     shufflingRef.current = false;
     setGhosts([]);
     ghostsRef.current = [];
+    setFlies([]);
+    fliesRef.current = [];
     slotMemory.current = new Map();
     setShuffling(false);
     setFloater(null);
@@ -317,7 +403,10 @@ export function GameScreen({
   function noteClear(step: StepResult) {
     if (step.matched.length === 0) return;
     const now = Date.now();
-    const born = ghostsForMatch(step.presentationTray, step.matched, ghostsRef.current, slotMemory.current, now);
+    const delay = clearDelayForFly(Boolean(step.placed && fliesRef.current.some((fly) => fly.uid === step.placed?.uid)));
+    const born = ghostsForMatch(step.presentationTray, step.matched, ghostsRef.current, slotMemory.current, now).map(
+      (ghost) => ({ ...ghost, startedAt: now + delay, delayMs: delay }),
+    );
     const nextGhosts = [...visibleGhosts(ghostsRef.current, now), ...born];
     ghostsRef.current = nextGhosts;
     setGhosts(nextGhosts);
@@ -328,7 +417,7 @@ export function GameScreen({
         ghostsRef.current = alive;
         return alive;
       });
-    }, CLEAR_TOTAL_MS);
+    }, CLEAR_TOTAL_MS + delay);
     const stamp = Date.now();
     const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
     comboRef.current = combo;
@@ -392,11 +481,47 @@ export function GameScreen({
     }
   }
 
+  function rememberFlies(born: TileFly[]) {
+    if (born.length === 0) return;
+    const now = born[0]?.startedAt ?? Date.now();
+    const next = [...visibleFlies(fliesRef.current, now), ...born];
+    fliesRef.current = next;
+    setFlies(next);
+    window.setTimeout(() => {
+      if (!mounted.current) return;
+      setFlies((prev) => {
+        const alive = visibleFlies(prev, Date.now());
+        fliesRef.current = alive;
+        return alive;
+      });
+    }, FLY_MS);
+  }
+
+  function launchFly(fly: TileFly | null) {
+    if (!fly || prefersReducedMotion()) return;
+    rememberFlies([fly]);
+  }
+
   /** Logical tray drops a finished triple before the next tap is applied. */
-  function applyStep(step: StepResult) {
+  function applyStep(step: StepResult, from: FlyRect | null) {
+    const placed = step.placed;
+    const slot = placed
+      ? destinationSlot(step.presentationTray, placed.uid, ghostsRef.current, slotMemory.current, Date.now())
+      : 0;
     commit(step.state);
     audio.tap();
-    if (step.placed) navigator.vibrate?.(12);
+    if (placed) navigator.vibrate?.(12);
+    if (placed && from) {
+      launchFly({
+        id: placed.uid,
+        uid: placed.uid,
+        type: placed.type,
+        from,
+        slot,
+        holdId: null,
+        startedAt: Date.now(),
+      });
+    }
     noteClear(step);
     settle(step);
     if (outcome(step.state) === 'playing') remember(step.state);
@@ -413,16 +538,38 @@ export function GameScreen({
       window.setTimeout(() => setShakeId((currentId) => (currentId === id ? null : currentId)), 220);
       return;
     }
+    const from = readRect(document.getElementById(`tile-${id}`));
     const step = pickTile(current, id);
     if (step.error) return;
-    applyStep(step);
+    applyStep(step, from);
   }
 
   function onHolding(uid: string) {
     if (phaseRef.current !== 'play' || shufflingRef.current) return;
+    const from = readRect(document.getElementById(`hold-${uid}`));
     const step = returnHolding(gameRef.current, uid);
     if (step.error) return;
-    applyStep(step);
+    applyStep(step, from);
+  }
+
+  function launchTowardHold(items: readonly TrayItem[], froms: readonly (FlyRect | null)[]) {
+    if (prefersReducedMotion()) return;
+    const now = Date.now();
+    const born: TileFly[] = [];
+    items.forEach((item, index) => {
+      const from = froms[index];
+      if (!from) return;
+      born.push({
+        id: `${item.uid}-hold-${now}`,
+        uid: item.uid,
+        type: item.type,
+        from,
+        slot: null,
+        holdId: `hold-${item.uid}`,
+        startedAt: now,
+      });
+    });
+    rememberFlies(born);
   }
 
   function onYank() {
@@ -431,8 +578,11 @@ export function GameScreen({
     if (!gameRef.current.powers.yank) return onToast(t('toastYankUsed'));
     const step = yankThree(gameRef.current);
     if (step.error === 'empty') return onToast(t('toastTrayEmpty'));
+    const moving = gameRef.current.tray.slice(0, 3);
+    const froms = moving.map((item) => readRect(document.querySelector(`[data-tray-uid="${item.uid}"]`)));
     audio.swoosh();
     commit(step.state);
+    launchTowardHold(moving, froms);
     remember(step.state);
   }
 
@@ -445,6 +595,8 @@ export function GameScreen({
     audio.swoosh();
     ghostsRef.current = [];
     setGhosts([]);
+    fliesRef.current = [];
+    setFlies([]);
     slotMemory.current = new Map();
     commit(step.state);
     if (phaseRef.current === 'over') {
@@ -478,8 +630,11 @@ export function GameScreen({
       onToast(t('toastNoRevive'));
       return;
     }
+    const moving = gameRef.current.tray.slice(0, 3);
+    const froms = moving.map((item) => readRect(document.querySelector(`[data-tray-uid="${item.uid}"]`)));
     audio.swoosh();
     commit(step.state);
+    launchTowardHold(moving, froms);
     setPhaseNow('play');
     setFrozen(null);
     remember(step.state);
@@ -579,7 +734,7 @@ export function GameScreen({
               key={item.uid}
               id={`hold-${item.uid}`}
               type="button"
-              className="hold-tile"
+              className={`hold-tile${flies.some((fly) => fly.uid === item.uid) ? ' in-flight' : ''}`}
               aria-label={t('holdBack', { name: iconName(item.type, lang) })}
               onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
                 if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -597,7 +752,12 @@ export function GameScreen({
             {floater.text}
           </div>
         ) : null}
-        <TraySlots tray={game.tray} ghosts={ghosts} slotMemory={slotMemory} />
+        <TraySlots
+          tray={game.tray}
+          ghosts={ghosts}
+          slotMemory={slotMemory}
+          hiddenUids={new Set(flies.map((fly) => fly.uid))}
+        />
       </div>
       <div className="powers">
         <button type="button" className={`power yank ${powersLocked || !game.powers.yank ? 'used' : ''}`} data-testid="power-yank" onClick={onYank}>
@@ -637,6 +797,7 @@ export function GameScreen({
         />
       ) : null}
       {phase === 'ad' ? <AdOverlay onComplete={() => void onAdFinished()} /> : null}
+      <FlyLayer flies={flies} />
       <div className="bits">
         {bits.map((bit) => (
           <span

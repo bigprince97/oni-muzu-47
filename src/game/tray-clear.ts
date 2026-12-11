@@ -11,6 +11,8 @@ export type TrayGhost = {
   type: number;
   slot: number;
   startedAt: number;
+  /** Fixed CSS delay so a later render does not restart the clear animation. */
+  delayMs?: number;
 };
 
 export function isGhostVisible(ghost: TrayGhost, now: number): boolean {

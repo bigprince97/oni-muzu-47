@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createGame, pickTile, placeInTray, type TrayItem } from '../src/game/logic.ts';
+import { CLEAR_TOTAL_MS, visibleGhosts } from '../src/game/tray-clear.ts';
+import { FLY_MS, clearDelayForFly, destinationSlot, visibleFlies, type TileFly } from '../src/game/tile-fly.ts';
+
+function item(uid: string, type: number): TrayItem {
+  return { uid, type, sourceId: uid };
+}
+
+test('a pick updates the tray immediately and the fly is removed after 200ms', () => {
+  const tiles = [1, 2, 1].map((type, index) => ({
+    id: `t${index}`,
+    type,
+    x: index * 3,
+    y: 0,
+    z: 0,
+    stack: 'center' as const,
+    removed: false,
+  }));
+  let state = createGame(tiles, 1, false);
+  state = pickTile(state, 't0').state;
+  assert.equal(state.tray.length, 1);
+  state = pickTile(state, 't1').state;
+  assert.equal(state.tray.length, 2);
+  const step = pickTile(state, 't2');
+  assert.equal(step.state.tray.length, 3);
+  assert.ok(step.placed);
+  const now = 5_000;
+  const slot = destinationSlot(step.presentationTray, step.placed.uid, [], new Map([
+    [step.presentationTray[0].uid, 0],
+    [step.presentationTray[1].uid, 1],
+  ]), now);
+  assert.equal(slot, 1, 'the third card inserts beside its pair, not at the end');
+
+  const fly: TileFly = {
+    id: step.placed.uid,
+    uid: step.placed.uid,
+    type: step.placed.type,
+    from: { left: 40, top: 80, width: 64, height: 64 },
+    slot,
+    holdId: null,
+    startedAt: now,
+  };
+  assert.equal(visibleFlies([fly], now).length, 1);
+  assert.equal(visibleFlies([fly], now + FLY_MS - 1).length, 1);
+  assert.equal(visibleFlies([fly], now + FLY_MS).length, 0);
+  assert.equal(clearDelayForFly(true), FLY_MS);
+  assert.equal(clearDelayForFly(false), 0);
+
+  const ghosts = step.presentationTray.map((entry, index) => ({
+    uid: entry.uid,
+    type: entry.type,
+    slot: index,
+    startedAt: now + FLY_MS,
+  }));
+  assert.equal(visibleGhosts(ghosts, now + FLY_MS).length, 3);
+  assert.equal(visibleGhosts(ghosts, now + FLY_MS + CLEAR_TOTAL_MS - 1).length, 3);
+  assert.equal(visibleGhosts(ghosts, now + FLY_MS + CLEAR_TOTAL_MS).length, 0);
+});
+
+test('placeInTray still clears a finished triple before the fly would land', () => {
+  const first = placeInTray([], item('a', 1));
+  const second = placeInTray(first.cleared, item('b', 1));
+  const third = placeInTray(second.cleared, item('c', 1));
+  assert.equal(third.matched.length, 3);
+  assert.equal(third.cleared.length, 0);
+  assert.equal(destinationSlot(third.inserted, 'c', [], new Map([['a', 0], ['b', 1]]), 0), 2);
+});
