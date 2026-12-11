@@ -1,6 +1,46 @@
 const MELODY = [392, 440, 494, 392, 587, 494, 440, 330, 392, 440, 494, 587, 494, 392, 349, 330];
 
-class AudioEngine {
+const GESTURES = ['touchend', 'click', 'pointerup', 'keydown', 'pointerdown'] as const;
+
+type AudioSessionHost = Navigator & { audioSession?: { type: string } };
+
+export function requestPlaybackSession(host: { audioSession?: { type: string } } | null | undefined): void {
+  try {
+    if (host?.audioSession) host.audioSession.type = 'playback';
+  } catch {
+    /* audioSession is missing or read-only on older iOS. */
+  }
+}
+
+function ctxState(ctx: AudioContext): string {
+  return ctx.state as string;
+}
+
+function schedule(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
+  const timer = setTimeout(fn, ms);
+  if (typeof timer === 'object' && timer && 'unref' in timer) timer.unref();
+  return timer;
+}
+
+/** Suspended and iOS `interrupted` both need resume(). Closed contexts must be rebuilt. */
+export function contextNeedsResume(state: string): boolean {
+  return state === 'suspended' || state === 'interrupted';
+}
+
+export function contextNeedsRebuild(state: string): boolean {
+  return state === 'closed';
+}
+
+/**
+ * If the BGM clock fell behind while the page was hidden, jump to "now".
+ * Catching up would schedule every skipped note in one burst.
+ */
+export function realignSchedule(nextTime: number, currentTime: number, lead = 0.05): number {
+  if (nextTime < currentTime - 0.3) return currentTime + lead;
+  return nextTime;
+}
+
+export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private muted = false;
@@ -8,8 +48,15 @@ class AudioEngine {
   private bgmOn = false;
   private nextTime = 0;
   private noteIndex = 0;
-  private timer = 0;
+  private timer: ReturnType<typeof setTimeout> | 0 = 0;
   private unlockBound = false;
+  private resumeNeeded = false;
+  private resumeTask: Promise<void> | null = null;
+  private readonly createContext: () => AudioContext;
+
+  constructor(createContext?: () => AudioContext) {
+    this.createContext = createContext ?? (() => new AudioContext());
+  }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -24,8 +71,11 @@ class AudioEngine {
     this.ensure();
     this.playSilentUnlock();
     this.applyGain();
-    this.chime();
-    this.startBgm();
+    void this.tryResume().then(() => {
+      if (this.muted) return;
+      this.chime();
+      this.realignBgm();
+    });
   }
 
   duck(on: boolean): void {
@@ -33,9 +83,31 @@ class AudioEngine {
     this.applyGain();
   }
 
-  unlock(): void {
+  unlock(): Promise<void> {
+    const wasRunning = this.ctx != null && ctxState(this.ctx) === 'running';
     this.ensure();
-    if (!this.muted) this.startBgm();
+    this.playSilentUnlock();
+    return this.tryResume().then(() => {
+      if (this.muted) return;
+      if (!wasRunning || this.resumeNeeded) this.realignBgm();
+      else this.startBgm();
+      this.resumeNeeded = false;
+    });
+  }
+
+  /** Tab/app became visible again, including a back-forward cache restore. */
+  handleForeground(): Promise<void> {
+    if (this.muted || !this.ctx) return Promise.resolve();
+    return this.tryResume().then(() => {
+      if (!this.ctx || this.muted) return;
+      if (contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
+      if (!this.ctx || ctxState(this.ctx) !== 'running') {
+        this.resumeNeeded = true;
+        return;
+      }
+      this.resumeNeeded = false;
+      this.realignBgm();
+    });
   }
 
   tap(): void {
@@ -56,7 +128,7 @@ class AudioEngine {
 
   swoosh(): void {
     const ctx = this.ensure();
-    if (!ctx || !this.master || this.muted) return;
+    if (!ctx || !this.master || this.muted || ctxState(ctx) !== 'running') return;
     const duration = 0.22;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
@@ -96,39 +168,107 @@ class AudioEngine {
   }
 
   private ensure(): AudioContext {
-    if (!this.ctx) {
-      const ctx = new AudioContext();
-      const master = ctx.createGain();
-      master.gain.value = this.muted ? 0 : 0.9;
-      master.connect(ctx.destination);
-      this.ctx = ctx;
-      this.master = master;
-    }
-    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
-    return this.ctx;
+    if (!this.ctx || contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
+    const state = ctxState(this.ctx!);
+    if (contextNeedsResume(state)) void this.tryResume();
+    return this.ctx!;
   }
 
-  /** iOS Safari only unlocks Web Audio from a gesture, and resume() must not be gated. */
+  private rebuild(): AudioContext {
+    const keepMusic = this.bgmOn && !this.muted;
+    this.bgmOn = false;
+    clearTimeout(this.timer);
+    if (this.ctx) this.ctx.onstatechange = null;
+    const ctx = this.createContext();
+    const master = ctx.createGain();
+    master.connect(ctx.destination);
+    this.ctx = ctx;
+    this.master = master;
+    this.watchState(ctx);
+    this.preferPlaybackSession();
+    this.applyGain();
+    if (keepMusic) {
+      this.bgmOn = true;
+      this.nextTime = ctx.currentTime + 0.05;
+      if (ctxState(ctx) === 'running') this.pump();
+      else this.timer = schedule(this.pump, 200);
+    }
+    return ctx;
+  }
+
+  private watchState(ctx: AudioContext): void {
+    ctx.onstatechange = () => {
+      if (this.ctx !== ctx) return;
+      const state = ctxState(ctx);
+      if (!contextNeedsResume(state)) return;
+      if (!this.isPageVisible()) {
+        this.resumeNeeded = true;
+        return;
+      }
+      void this.tryResume();
+    };
+  }
+
+  private tryResume(): Promise<void> {
+    if (!this.ctx) return Promise.resolve();
+    if (contextNeedsRebuild(ctxState(this.ctx))) this.rebuild();
+    const ctx = this.ctx;
+    if (!ctx || !contextNeedsResume(ctxState(ctx))) return Promise.resolve();
+    if (!this.resumeTask) {
+      let finish = () => {};
+      this.resumeTask = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      void Promise.resolve()
+        .then(() => ctx.resume())
+        .then(() => {
+          if (this.ctx === ctx && contextNeedsResume(ctxState(ctx))) this.resumeNeeded = true;
+        })
+        .catch(() => {
+          this.resumeNeeded = true;
+        })
+        .finally(() => {
+          this.resumeTask = null;
+          finish();
+        });
+    }
+    return this.resumeTask;
+  }
+
+  /** Keep listening after the first unlock. iOS can interrupt the context again. */
   installGlobalUnlock(): void {
     if (this.unlockBound || typeof window === 'undefined') return;
     this.unlockBound = true;
-    const events = ['touchend', 'click', 'pointerup', 'keydown'] as const;
-    const onUnlock = () => {
-      const ctx = this.ensure();
-      this.playSilentUnlock();
-      const detach = () => {
-        if (ctx.state !== 'running') return;
-        for (const name of events) window.removeEventListener(name, onUnlock);
-      };
-      if (ctx.state === 'suspended') void ctx.resume().then(detach).catch(() => undefined);
-      else detach();
+    this.preferPlaybackSession();
+    const onGesture = () => {
+      void this.unlock();
     };
-    for (const name of events) window.addEventListener(name, onUnlock);
+    for (const name of GESTURES) window.addEventListener(name, onGesture);
+    window.addEventListener('pageshow', () => {
+      void this.handleForeground();
+    });
+    window.addEventListener('focus', () => {
+      void this.handleForeground();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (this.isPageVisible()) void this.handleForeground();
+      else this.resumeNeeded = true;
+    });
+  }
+
+  private isPageVisible(): boolean {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState !== 'hidden';
+  }
+
+  private preferPlaybackSession(): void {
+    const nav = typeof navigator === 'undefined' ? undefined : (navigator as AudioSessionHost);
+    requestPlaybackSession(nav);
   }
 
   private playSilentUnlock(): void {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || contextNeedsRebuild(ctxState(ctx))) return;
     const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -156,7 +296,7 @@ class AudioEngine {
 
   private tone(freq: number, duration: number, type: OscillatorType, amount: number, delay = 0): void {
     const ctx = this.ensure();
-    if (!this.master || this.muted) return;
+    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -173,7 +313,7 @@ class AudioEngine {
 
   private slide(from: number, to: number, duration: number, type: OscillatorType, amount: number): void {
     const ctx = this.ensure();
-    if (!this.master || this.muted) return;
+    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -191,7 +331,7 @@ class AudioEngine {
 
   private noise(duration: number, freq: number, amount: number): void {
     const ctx = this.ensure();
-    if (!this.master || this.muted) return;
+    if (!this.master || this.muted || ctxState(ctx) !== 'running') return;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -220,20 +360,39 @@ class AudioEngine {
     this.pump();
   }
 
+  private realignBgm(): void {
+    if (!this.ctx || this.muted) return;
+    if (ctxState(this.ctx) !== 'running') return;
+    if (!this.bgmOn) {
+      this.startBgm();
+      return;
+    }
+    clearTimeout(this.timer);
+    this.nextTime = realignSchedule(this.nextTime, this.ctx.currentTime);
+    this.pump();
+  }
+
   private stopBgm(): void {
     this.bgmOn = false;
-    window.clearTimeout(this.timer);
+    clearTimeout(this.timer);
   }
 
   private pump = (): void => {
     if (!this.bgmOn || !this.ctx || !this.master) return;
+    if (ctxState(this.ctx) !== 'running') {
+      this.resumeNeeded = true;
+      void this.tryResume();
+      this.timer = schedule(this.pump, 250);
+      return;
+    }
+    this.nextTime = realignSchedule(this.nextTime, this.ctx.currentTime);
     const horizon = this.ctx.currentTime + 0.45;
     while (this.nextTime < horizon) {
       this.tone(MELODY[this.noteIndex % MELODY.length], 0.18, 'triangle', 0.035, Math.max(0, this.nextTime - this.ctx.currentTime));
       this.noteIndex += 1;
       this.nextTime += 0.26;
     }
-    this.timer = window.setTimeout(this.pump, 120);
+    this.timer = schedule(this.pump, 120);
   };
 }
 
