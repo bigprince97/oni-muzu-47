@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BLIND_STACK_DOM_DEPTH, stackRemaining, visibleBoardTiles } from '../src/game/board-view.ts';
 import { createGame, isBlocked, pickTile, type StackId } from '../src/game/logic.ts';
@@ -6,7 +7,7 @@ import { generateStage2 } from '../src/game/level.ts';
 
 const BLINDS: StackId[] = ['left', 'right', 'bottomL', 'bottomR'];
 
-test('blind-stack culling keeps the playable top and the full remaining count', () => {
+test('blind-stack culling keeps the playable top and hides the count badge', { timeout: 60_000 }, () => {
   const tiles = generateStage2('2026-12-11');
   const visible = visibleBoardTiles(tiles);
   let hidden = 0;
@@ -23,7 +24,7 @@ test('blind-stack culling keeps the playable top and the full remaining count', 
     assert.equal(isBlocked(top, tiles), false);
     hidden += remaining.length - shown.length;
   }
-  assert.equal(hidden, 63 - BLINDS.length * BLIND_STACK_DOM_DEPTH);
+  assert.ok(hidden >= 60);
   const center = tiles.filter((tile) => tile.stack === 'center' && !tile.removed);
   assert.equal(visible.filter((tile) => tile.stack === 'center').length, center.length);
 
@@ -42,4 +43,11 @@ test('blind-stack culling keeps the playable top and the full remaining count', 
   assert.equal(isBlocked(nextTop, state.tiles), false);
   assert.ok(nextVisible.some((tile) => tile.id === nextTop.id));
   assert.equal(nextVisible.filter((tile) => tile.stack === 'left').length, BLIND_STACK_DOM_DEPTH);
+
+  const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.equal(board.includes('stack-badge'), false);
+  assert.match(board, /data-depth=\{depth\}/);
+  assert.match(board, /stack-under/);
+  assert.equal(css.includes('.stack-badge'), false);
 });

@@ -2,12 +2,12 @@ import type { StackId, Tile } from './logic.ts';
 
 const BLIND_STACKS = new Set<StackId>(['left', 'right', 'bottomL', 'bottomR']);
 
-/** How many cards of a blind pile stay in the DOM: the playable top, plus one underneath for depth. */
-export const BLIND_STACK_DOM_DEPTH = 2;
+/** Top cards of a blind pile kept in the DOM: the playable face, plus two offset edges for thickness. */
+export const BLIND_STACK_DOM_DEPTH = 3;
 
 /**
  * Tiles actually mounted on the board.
- * Blind stacks only keep their top two remaining cards. The rest stay in game state.
+ * Blind stacks only keep their top three remaining cards. The rest stay in game state.
  */
 export function visibleBoardTiles(tiles: readonly Tile[]): Tile[] {
   const byStack = new Map<StackId, Tile[]>();

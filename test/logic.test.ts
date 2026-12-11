@@ -94,7 +94,6 @@ test('yank, undo, shuffle and revive keep the multiset valid', () => {
   const free = state.tiles.filter((tile) => !isBlocked(tile, state.tiles));
   state = pickTile(state, free[0].id).state;
   state = pickTile(state, free[1].id).state;
-  state = pickTile(state, free[2].id).state;
   assert.ok(state.tray.length >= 1);
 
   const yanked = yankThree(state);

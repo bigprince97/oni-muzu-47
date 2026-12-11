@@ -5,7 +5,7 @@ import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
 import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
-import { clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
+import { STAGE2_SAVE_VERSION, clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
 import { audio } from '../game/audio.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { generateStage1, generateStage2 } from '../game/level.ts';
@@ -299,6 +299,7 @@ export function GameScreen({
     writeStage2Save(
       localStorage,
       {
+        version: STAGE2_SAVE_VERSION,
         date,
         runId: runRef.current,
         tiles: state.tiles,

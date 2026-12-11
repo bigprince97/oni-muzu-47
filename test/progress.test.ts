@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { buildAchievements } from '../src/game/achievements.ts';
-import { clearStage2Save, readStage2Save, writeStage2Save, type SaveStorage, type Stage2Save } from '../src/game/checkpoint.ts';
+import { STAGE2_SAVE_VERSION, clearStage2Save, readStage2Save, writeStage2Save, type SaveStorage, type Stage2Save } from '../src/game/checkpoint.ts';
 import { createGame } from '../src/game/logic.ts';
 import { Store } from '../server/store.ts';
 import { computePlayerStats, streakDays } from '../shared/player-stats.ts';
@@ -88,6 +88,7 @@ test('stage 2 checkpoint restores today and drops a stale date', () => {
     2,
   );
   const save: Stage2Save = {
+    version: STAGE2_SAVE_VERSION,
     date: '2026-12-11',
     runId: 'run-saved-0001',
     tiles: game.tiles,
@@ -103,6 +104,9 @@ test('stage 2 checkpoint restores today and drops a stale date', () => {
   assert.equal(loaded?.runId, 'run-saved-0001');
   assert.equal(loaded?.moves, 4);
   assert.equal(loaded?.tiles.length, 1);
+  storage.setItem('om47_stage2_save', JSON.stringify({ ...save, version: 1 }));
+  assert.equal(readStage2Save(storage, '2026-12-11'), null);
+  writeStage2Save(storage, save, '2026-12-11');
   assert.equal(readStage2Save(storage, '2026-12-12'), null);
   writeStage2Save(storage, { ...save, date: '2026-12-11' }, '2026-12-12');
   assert.equal(readStage2Save(storage, '2026-12-11'), null);

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { visibleBoardTiles, stackRemaining } from '../game/board-view.ts';
+import { visibleBoardTiles } from '../game/board-view.ts';
 import { TILE_SIZE, isBlocked, type StackId, type Tile } from '../game/logic.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
 import { useI18n } from '../i18n.ts';
@@ -33,7 +33,8 @@ function blockedIds(tiles: readonly Tile[]): Set<string> {
 const BoardTile = memo(function BoardTile({
   tile,
   blocked,
-  badge,
+  depth,
+  thick,
   hinted,
   shaking,
   left,
@@ -43,7 +44,8 @@ const BoardTile = memo(function BoardTile({
 }: {
   tile: Tile;
   blocked: boolean;
-  badge: number;
+  depth: number;
+  thick: boolean;
   hinted: boolean;
   shaking: boolean;
   left: number;
@@ -53,15 +55,18 @@ const BoardTile = memo(function BoardTile({
 }) {
   const { lang, t } = useI18n();
   const name = iconName(tile.type, lang);
+  const under = depth > 0;
   const className = [
     'tile',
     blocked ? 'blocked' : 'free',
-    badge > 1 ? 'deck' : '',
+    thick ? 'deck' : '',
+    under ? 'stack-under' : '',
     hinted ? 'hint' : '',
     shaking ? 'shake' : '',
   ]
     .filter(Boolean)
     .join(' ');
+  const nudge = depth * Math.max(3, size * 0.07);
   return (
     <button
       id={`tile-${tile.id}`}
@@ -71,15 +76,18 @@ const BoardTile = memo(function BoardTile({
       data-type={tile.type}
       data-free={blocked ? '0' : '1'}
       data-stack={tile.stack}
-      aria-label={blocked ? t('tileLocked', { name }) : name}
-      style={{ left, top, width: size, height: size, zIndex: tile.z + 1 }}
+      data-depth={depth}
+      aria-hidden={under ? true : undefined}
+      tabIndex={under ? -1 : 0}
+      aria-label={under ? undefined : blocked ? t('tileLocked', { name }) : name}
+      style={{ left: left + nudge, top: top + nudge, width: size, height: size, zIndex: tile.z + 1 }}
       onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
+        if (under) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         onPick(tile.id);
       }}
     >
       <TileGlyph type={tile.type} />
-      {badge > 1 ? <span className="stack-badge">{badge}</span> : null}
     </button>
   );
 });
@@ -121,11 +129,14 @@ export function Board({
 
   const blocked = useMemo(() => blockedIds(tiles), [tiles]);
   const visible = useMemo(() => visibleBoardTiles(tiles), [tiles]);
-  const badges = useMemo(() => {
-    const counts = new Map<StackId, number>();
-    for (const stack of BLIND) counts.set(stack, stackRemaining(tiles, stack));
-    return counts;
-  }, [tiles]);
+  const depthOf = useMemo(() => {
+    const ranks = new Map<string, number>();
+    for (const stack of BLIND) {
+      const pile = visible.filter((tile) => tile.stack === stack).sort((a, b) => b.z - a.z);
+      pile.forEach((tile, index) => ranks.set(tile.id, index));
+    }
+    return ranks;
+  }, [visible]);
 
   const width = bounds.w * unit;
   const height = bounds.h * unit;
@@ -137,14 +148,13 @@ export function Board({
         <div className={`board ${shuffling ? 'shuffling' : ''}`} style={{ width, height }}>
           {visible.map((tile) => {
             const covered = blocked.has(tile.id);
-            const count = BLIND.has(tile.stack) ? (badges.get(tile.stack) ?? 0) : 0;
-            const isTop = count > 1 && !covered;
             return (
               <BoardTile
                 key={tile.id}
                 tile={tile}
                 blocked={covered}
-                badge={isTop ? count : 0}
+                depth={depthOf.get(tile.id) ?? 0}
+                thick={BLIND.has(tile.stack) && (depthOf.get(tile.id) ?? 0) === 0 && visible.some((other) => other.stack === tile.stack && other.id !== tile.id)}
                 hinted={hint && !covered && tile.type === 0}
                 shaking={shakeId === tile.id}
                 left={(tile.x - bounds.minX) * unit}

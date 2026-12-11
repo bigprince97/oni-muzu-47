@@ -1,8 +1,10 @@
 import type { Powers, Tile, TrayItem } from './logic.ts';
 
 export const STAGE2_SAVE_KEY = 'om47_stage2_save';
+export const STAGE2_SAVE_VERSION = 2;
 
 export type Stage2Save = {
+  version: number;
   date: string;
   runId: string;
   tiles: Tile[];
@@ -24,6 +26,7 @@ function isSave(value: unknown): value is Stage2Save {
   if (!value || typeof value !== 'object') return false;
   const save = value as Stage2Save;
   return (
+    save.version === STAGE2_SAVE_VERSION &&
     typeof save.date === 'string' &&
     typeof save.runId === 'string' &&
     Array.isArray(save.tiles) &&
@@ -41,7 +44,7 @@ export function writeStage2Save(storage: SaveStorage, save: Stage2Save, today: s
     storage.removeItem(STAGE2_SAVE_KEY);
     return;
   }
-  storage.setItem(STAGE2_SAVE_KEY, JSON.stringify(save));
+  storage.setItem(STAGE2_SAVE_KEY, JSON.stringify({ ...save, version: STAGE2_SAVE_VERSION }));
 }
 
 export function readStage2Save(storage: SaveStorage, today: string): Stage2Save | null {
