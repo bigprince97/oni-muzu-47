@@ -14,6 +14,7 @@ import yakitori from '../assets/tiles/13-yakitori.webp';
 import kakigori from '../assets/tiles/14-kakigori.webp';
 import purin from '../assets/tiles/15-purin.webp';
 import daifuku from '../assets/tiles/16-daifuku.webp';
+import { foodLabel, type Lang } from '../i18n.ts';
 
 export type IconDef = {
   id: string;
@@ -51,8 +52,9 @@ export function preloadTileImages(): void {
   }
 }
 
-export function iconName(type: number): string {
-  return ICONS[type]?.name ?? 'タイル';
+export function iconName(type: number, lang: Lang = 'ja'): string {
+  const icon = ICONS[type];
+  return icon ? foodLabel(lang, icon.id) : foodLabel(lang, '');
 }
 
 export function TileGlyph({ type }: { type: number }) {

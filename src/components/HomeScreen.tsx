@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { fetchLeaderboard, type Leaderboard } from '../game/api.ts';
 import { ICONS, TileGlyph, DarumaMascot } from '../game/icons.tsx';
-import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
+import { jstDateString } from '../../shared/jst.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
+import { formatDateLabel, useI18n } from '../i18n.ts';
+import { LangButton } from './LangButton.tsx';
 import { LegalFooter } from './LegalPages.tsx';
 import { MuteButton } from './MuteButton.tsx';
 
-function rateLabel(attempts: number, clearRate: number): string {
-  if (attempts <= 0) return '計測中';
+function rateLabel(attempts: number, clearRate: number, measuring: string): string {
+  if (attempts <= 0) return measuring;
   return `${(clearRate * 100).toFixed(1)}%`;
 }
 
@@ -44,9 +46,10 @@ export function HomeScreen({
   onResume: () => void;
   onPlayFresh: () => void;
 }) {
+  const { lang, t } = useI18n();
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [offline, setOffline] = useState(false);
-  const today = formatJstDateLabel(jstDateString());
+  const today = formatDateLabel(lang, jstDateString());
   const mine = prefectureById(prefectureId);
 
   useEffect(() => {
@@ -73,32 +76,36 @@ export function HomeScreen({
   const daily = board?.global.daily;
   const top = (board?.prefectures ?? []).filter((row) => row.dailyClears > 0).slice(0, 5);
   const ticker = top.length
-    ? top.map((row) => `${row.dailyRank}位 ${row.short} ${row.dailyClears}クリア`).join('    ·    ')
-    : '本日はまだクリアなし。最初の県民、待ってるよ';
+    ? top.map((row) => t('tickerItem', { rank: row.dailyRank, name: row.short, clears: row.dailyClears })).join('    ·    ')
+    : t('tickerEmpty');
   const parade = [...ICONS, ...ICONS];
 
   return (
     <section className="screen home" data-testid="home-screen">
       <div className="topbar">
-        <MuteButton muted={muted} onClick={onToggleMute} />
-        <div className="brand-mini">
-          鬼ムズ！<span>47</span>
+        <div className="top-cluster">
+          <MuteButton muted={muted} onClick={onToggleMute} />
+          <LangButton />
         </div>
-        <button type="button" className="icon-btn" aria-label="ランキング" data-testid="leaderboard-button" onClick={onRanking}>
-          順位
+        <div className="brand-mini">
+          {t('brand')}
+          <span>47</span>
+        </div>
+        <button type="button" className="icon-btn" aria-label={t('rankAria')} data-testid="leaderboard-button" onClick={onRanking}>
+          {t('rankShort')}
         </button>
       </div>
       <div className="shop-sign">
-        <p className="eyebrow">99%が第2ステージで詰む!?</p>
-        <h1>鬼ムズ！</h1>
-        <p className="subhead">47都道府県 3マッチ</p>
+        <p className="eyebrow">{t('eyebrow')}</p>
+        <h1>{t('gameTitle')}</h1>
+        <p className="subhead">{t('subhead')}</p>
         <div className="stamp">
-          毎日
+          {t('stampDaily')}
           <br />
-          更新
+          {t('stampUpdate')}
         </div>
       </div>
-      <p className="tagline">毎日更新・都道府県対抗パズル</p>
+      <p className="tagline">{t('tagline')}</p>
       <div className="parade" aria-hidden="true">
         <div className="parade-track">
           {parade.map((icon, index) => (
@@ -113,11 +120,11 @@ export function HomeScreen({
         <div className="rate-card">
           <div className="rate-label">
             <span className="live-dot" />
-            本日のクリア率
+            {t('clearRate')}
           </div>
-          <strong data-testid="clear-rate">{offline ? '—' : rateLabel(daily?.attempts ?? 0, daily?.clearRate ?? 0)}</strong>
+          <strong data-testid="clear-rate">{offline ? '—' : rateLabel(daily?.attempts ?? 0, daily?.clearRate ?? 0, t('measuring'))}</strong>
           <small>
-            {today} ・ {offline ? 'オフラインでも遊べるよ' : `${daily?.clears ?? 0}クリア / ${daily?.attempts ?? 0}挑戦`}
+            {today} ・ {offline ? t('offlinePlay') : t('clearsOf', { clears: daily?.clears ?? 0, attempts: daily?.attempts ?? 0 })}
           </small>
         </div>
       </div>
@@ -130,30 +137,30 @@ export function HomeScreen({
       {savedRun ? (
         <>
           <button type="button" className="play-btn" data-testid="resume-button" onClick={onResume}>
-            つづきから遊ぶ
+            {t('resume')}
           </button>
           <button type="button" className="choice" data-testid="play-button" onClick={onPlayFresh}>
-            最初から挑戦
+            {t('restart')}
           </button>
         </>
       ) : (
         <button type="button" className="play-btn" data-testid="play-button" onClick={onPlay}>
-          今日の挑戦をはじめる
+          {t('play')}
         </button>
       )}
       <div className="home-actions">
         <button type="button" className="choice" onClick={onRanking}>
-          都道府県ランキング
+          {t('leaderboard')}
         </button>
         <button type="button" className="choice" data-testid="stats-button" onClick={onStats}>
-          戦績・実績
+          {t('stats')}
         </button>
       </div>
       <button type="button" className="choice guide" data-testid="guide-button" onClick={onGuide}>
-        配信歓迎・収益化OK
+        {t('guideBtn')}
       </button>
       <button type="button" className="pref-chip" onClick={onChangePrefecture}>
-        {mine?.name ?? '都道府県'}の代表として挑戦中 ▾
+        {t('prefChip', { name: mine?.name ?? t('prefFallback') })}
       </button>
       <div className="streamer-row">
         <label className="switch">
@@ -163,10 +170,10 @@ export function HomeScreen({
             checked={streamer}
             onChange={onToggleStreamer}
           />
-          配信モード
+          {t('streamer')}
         </label>
       </div>
-      <p className="rules">上のタイルをどかさないと下は取れない。トレイは7マス、同じ絵が3つで消える。0:00（日本時間）に全国の問題が入れ替わるよ。</p>
+      <p className="rules">{t('rules')}</p>
       <LegalFooter onNavigate={onOpenLegal} />
     </section>
   );

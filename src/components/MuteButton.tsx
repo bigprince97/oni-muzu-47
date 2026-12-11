@@ -1,11 +1,14 @@
+import { useI18n } from '../i18n.ts';
+
 export function MuteButton({ muted, onClick }: { muted: boolean; onClick: () => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
       className="icon-btn"
       data-testid="mute-toggle"
       aria-pressed={muted}
-      aria-label={muted ? '音を出す' : '音を消す'}
+      aria-label={muted ? t('unmute') : t('mute')}
       onClick={onClick}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">

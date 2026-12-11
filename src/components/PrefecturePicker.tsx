@@ -1,4 +1,6 @@
 import { PREFECTURES, REGIONS } from '../../shared/prefectures.ts';
+import { regionLabel, useI18n } from '../i18n.ts';
+import { LangButton } from './LangButton.tsx';
 
 export function PrefecturePicker({
   currentId,
@@ -9,21 +11,25 @@ export function PrefecturePicker({
   onSelect: (id: string) => void;
   onBack?: () => void;
 }) {
+  const { lang, t } = useI18n();
   return (
     <section className="screen pref-screen" data-testid="prefecture-screen">
-      {onBack ? (
-        <div className="topbar">
+      <div className="topbar">
+        {onBack ? (
           <button type="button" className="text-btn" onClick={onBack}>
-            戻る
+            {t('pickBack')}
           </button>
-        </div>
-      ) : null}
-      <h1>どの県の代表？</h1>
-      <p className="lead">クリア率で全国対抗。タップですぐ登録、あとから変えられるよ。</p>
+        ) : (
+          <span />
+        )}
+        <LangButton />
+      </div>
+      <h1>{t('pickTitle')}</h1>
+      <p className="lead">{t('pickLead')}</p>
       <div className="pref-scroll">
         {REGIONS.map((region) => (
           <section key={region.id}>
-            <h2 className="region-name">{region.name}</h2>
+            <h2 className="region-name">{regionLabel(lang, region.id)}</h2>
             <div className="pref-grid">
               {PREFECTURES.filter((prefecture) => prefecture.region === region.id).map((prefecture) => (
                 <button

@@ -1,3 +1,5 @@
+import { translate, type Lang, type MessageKey } from '../i18n.ts';
+
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const minutes = Math.floor(total / 60);
@@ -5,19 +7,23 @@ export function formatClock(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-export function roastTitle(input: { won: boolean; remaining: number; elapsedMs: number; stage: 1 | 2 }): string {
-  if (!input.won && input.stage === 1) return 'チュートリアルで詰んだ伝説';
+export function roastKey(input: { won: boolean; remaining: number; elapsedMs: number; stage: 1 | 2 }): MessageKey {
+  if (!input.won && input.stage === 1) return 'roastTutorial';
   if (input.won) {
-    if (input.elapsedMs < 90_000) return '伝説の都道府県代表';
-    if (input.elapsedMs < 180_000) return '県民の英雄';
-    if (input.elapsedMs < 300_000) return '鬼を倒した猛者';
-    return '粘り勝ちの県民';
+    if (input.elapsedMs < 90_000) return 'roastLegend';
+    if (input.elapsedMs < 180_000) return 'roastHero';
+    if (input.elapsedMs < 300_000) return 'roastSlayer';
+    return 'roastClutch';
   }
-  if (input.remaining <= 15) return 'あと数枚で発狂';
-  if (input.remaining <= 36) return '勝利が見えてた犠牲者';
-  if (input.remaining <= 72) return '第2ステージの養分';
-  if (input.remaining <= 100) return 'トレイが先に負けた';
-  return '開幕で茫然自失';
+  if (input.remaining <= 15) return 'roastClose';
+  if (input.remaining <= 36) return 'roastSaw';
+  if (input.remaining <= 72) return 'roastFodder';
+  if (input.remaining <= 100) return 'roastTray';
+  return 'roastBlank';
+}
+
+export function roastTitle(input: { won: boolean; remaining: number; elapsedMs: number; stage: 1 | 2 }, lang: Lang = 'ja'): string {
+  return translate(lang, roastKey(input));
 }
 
 export function buildShareText(input: {
@@ -28,18 +34,29 @@ export function buildShareText(input: {
   stage: 1 | 2;
   clearRate: number | null;
   dateLabel: string;
+  lang?: Lang;
 }): { title: string; text: string } {
-  const title = roastTitle(input);
-  const rate = input.clearRate == null ? '計測中' : `${(input.clearRate * 100).toFixed(1)}%`;
+  const lang = input.lang ?? 'ja';
+  const title = roastTitle(input, lang);
+  const rate = input.clearRate == null ? translate(lang, 'measuring') : `${(input.clearRate * 100).toFixed(1)}%`;
   const detail = input.won
-    ? `【${input.prefectureName}】${title}\n${input.dateLabel}の鬼ムズを ${formatClock(input.elapsedMs)} でクリア！`
-    : `【${input.prefectureName}】${title}\n残り${input.remaining}枚で撃沈…`;
+    ? translate(lang, 'shareWin', {
+        name: input.prefectureName,
+        title,
+        date: input.dateLabel,
+        time: formatClock(input.elapsedMs),
+      })
+    : translate(lang, 'shareLose', {
+        name: input.prefectureName,
+        title,
+        remaining: input.remaining,
+      });
   const text = [
-    '鬼ムズ！47都道府県 3マッチ',
+    translate(lang, 'shareHeader'),
     detail,
-    `本日のクリア率 ${rate}`,
-    '99%が第2ステージで詰む!?',
-    '#鬼ムズ47 #都道府県3マッチ',
+    translate(lang, 'todayRateLine', { rate }),
+    translate(lang, 'eyebrow'),
+    translate(lang, 'shareTags'),
   ].join('\n');
   return { title, text };
 }

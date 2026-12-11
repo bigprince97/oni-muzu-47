@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { formatJstDateLabel, jstDateString } from '../../shared/jst.ts';
+import { jstDateString } from '../../shared/jst.ts';
+import { formatDateLabel, getLang, translate, useI18n } from '../i18n.ts';
 import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
 import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
@@ -24,6 +25,7 @@ import {
 } from '../game/logic.ts';
 import { buildShareText, buildTweetIntent, copyText, formatClock } from '../game/share.ts';
 import { Board } from './Board.tsx';
+import { LangButton } from './LangButton.tsx';
 import { MuteButton } from './MuteButton.tsx';
 import { AdOverlay, ResultModal } from './Overlays.tsx';
 
@@ -83,7 +85,7 @@ export function GameScreen({
   const [shuffling, setShuffling] = useState(false);
   const [clearing, setClearing] = useState<Set<string>>(new Set());
   const [floater, setFloater] = useState<{ id: number; text: string } | null>(null);
-  const [fly, setFly] = useState<{ uid: string; from: DOMRect } | null>(null);
+  const { lang, t } = useI18n();
   const [bits, setBits] = useState<Bit[]>([]);
   const [rate, setRate] = useState<number | null>(null);
 
@@ -121,32 +123,15 @@ export function GameScreen({
         const response = await postRun({ playerId, prefectureId, runId, event: 'start' });
         if (cancel) return;
         setRate(response.global.daily.attempts > 0 ? response.global.daily.clearRate : null);
-        if (response.reason === 'limit') toastRef.current('今日はたくさん挑戦したね。記録はここまで！');
+        if (response.reason === 'limit') toastRef.current(translate(getLang(), 'toastLimit'));
       } catch {
-        if (!cancel) toastRef.current('通信できないけど、プレイはできるよ');
+        if (!cancel) toastRef.current(translate(getLang(), 'toastOffline'));
       }
     })();
     return () => {
       cancel = true;
     };
   }, [runId, playerId, prefectureId]);
-
-  useLayoutEffect(() => {
-    if (!fly) return;
-    const node = document.querySelector<HTMLElement>(`[data-tray-uid="${fly.uid}"]`);
-    if (!node) return;
-    const to = node.getBoundingClientRect();
-    const dx = fly.from.left + fly.from.width / 2 - (to.left + to.width / 2);
-    const dy = fly.from.top + fly.from.height / 2 - (to.top + to.height / 2);
-    const scale = fly.from.width / Math.max(to.width, 1);
-    node.animate(
-      [
-        { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
-        { transform: 'translate(0, 0) scale(1)' },
-      ],
-      { duration: 260, easing: 'cubic-bezier(.18,.8,.24,1)' },
-    );
-  }, [fly]);
 
   useLayoutEffect(() => {
     const nodes = document.querySelectorAll<HTMLElement>('[data-tray-uid]');
@@ -156,31 +141,32 @@ export function GameScreen({
       if (!uid) return;
       const rect = node.getBoundingClientRect();
       const prev = positions.current.get(uid);
-      if (prev && fly?.uid !== uid) {
+      if (prev) {
         const dx = prev.left - rect.left;
         const dy = prev.top - rect.top;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
           node.animate(
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
-            { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' },
+            { duration: 90, easing: 'ease-out' },
           );
         }
       }
       next.set(uid, rect);
     });
     positions.current = next;
-  }, [game.tray, fly]);
+  }, [game.tray]);
 
   const elapsed = frozen ?? now - startedAt;
   const prefecture = prefectureById(prefectureId);
   const share = buildShareText({
-    prefectureName: prefecture?.name ?? '都道府県',
+    prefectureName: prefecture?.name ?? t('prefFallback'),
     won: phase === 'win',
     remaining: tilesRemaining(game),
     elapsedMs: elapsed,
     stage: game.stage,
     clearRate: rate,
-    dateLabel: formatJstDateLabel(puzzleDate),
+    dateLabel: formatDateLabel(lang, puzzleDate),
+    lang,
   });
   const tweetUrl = buildTweetIntent(share.text, window.location.origin);
 
@@ -232,7 +218,6 @@ export function GameScreen({
   function resetMotion() {
     shufflingRef.current = false;
     setClearing(new Set());
-    setFly(null);
     setShuffling(false);
     setFloater(null);
   }
@@ -255,7 +240,7 @@ export function GameScreen({
     try {
       tiles = generateStage2(date);
     } catch {
-      onToast('問題の準備に失敗した。もう一回タップして');
+      onToast(t('toastGenFail'));
       return;
     }
     resetMotion();
@@ -297,7 +282,7 @@ export function GameScreen({
     const combo = stamp - lastMatchRef.current < 4500 ? comboRef.current + 1 : 1;
     comboRef.current = combo;
     lastMatchRef.current = stamp;
-    setFloater({ id: stamp, text: combo >= 2 ? `コンボ ×${combo}` : '3つ揃った！' });
+    setFloater({ id: stamp, text: combo >= 2 ? t('combo', { n: combo }) : t('matched') });
     audio.clear(combo);
     spawnBurst('match');
     addTilesCleared(step.matched.length);
@@ -356,11 +341,10 @@ export function GameScreen({
   }
 
   /** Logical tray drops a finished triple before the next tap is applied. */
-  function applyStep(step: StepResult, from?: DOMRect) {
+  function applyStep(step: StepResult) {
     commit(step.state);
     audio.tap();
     if (step.placed) navigator.vibrate?.(12);
-    if (from && step.placed && step.matched.length === 0) setFly({ uid: step.placed.uid, from });
     noteClear(step);
     settle(step);
     if (outcome(step.state) === 'playing') remember(step.state);
@@ -377,26 +361,24 @@ export function GameScreen({
       window.setTimeout(() => setShakeId((currentId) => (currentId === id ? null : currentId)), 220);
       return;
     }
-    const from = document.getElementById(`tile-${id}`)?.getBoundingClientRect();
     const step = pickTile(current, id);
     if (step.error) return;
-    applyStep(step, from);
+    applyStep(step);
   }
 
   function onHolding(uid: string) {
     if (phaseRef.current !== 'play' || shufflingRef.current) return;
-    const from = document.getElementById(`hold-${uid}`)?.getBoundingClientRect();
     const step = returnHolding(gameRef.current, uid);
     if (step.error) return;
-    applyStep(step, from);
+    applyStep(step);
   }
 
   function onYank() {
     if (phaseRef.current !== 'play' || shufflingRef.current) return;
-    if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
-    if (!gameRef.current.powers.yank) return onToast('3枚退避はもう使ったよ');
+    if (gameRef.current.stage === 1) return onToast(t('toastStage2'));
+    if (!gameRef.current.powers.yank) return onToast(t('toastYankUsed'));
     const step = yankThree(gameRef.current);
-    if (step.error === 'empty') return onToast('トレイが空だよ');
+    if (step.error === 'empty') return onToast(t('toastTrayEmpty'));
     audio.swoosh();
     commit(step.state);
     remember(step.state);
@@ -404,10 +386,10 @@ export function GameScreen({
 
   function onUndo() {
     if (shufflingRef.current && phaseRef.current === 'play') return;
-    if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
+    if (gameRef.current.stage === 1) return onToast(t('toastStage2'));
     const step = undoMove(gameRef.current);
-    if (step.error === 'used') return onToast('1手戻すはもう使ったよ');
-    if (step.error) return onToast('戻せる手がまだないよ');
+    if (step.error === 'used') return onToast(t('toastUndoUsed'));
+    if (step.error) return onToast(t('toastNoUndo'));
     audio.swoosh();
     setClearing(new Set());
     commit(step.state);
@@ -420,10 +402,10 @@ export function GameScreen({
 
   function onShuffle() {
     if (phaseRef.current !== 'play' || shufflingRef.current) return;
-    if (gameRef.current.stage === 1) return onToast('第2ステージで使えるよ');
-    if (!gameRef.current.powers.shuffle) return onToast('シャッフルはもう使ったよ');
+    if (gameRef.current.stage === 1) return onToast(t('toastStage2'));
+    if (!gameRef.current.powers.shuffle) return onToast(t('toastShuffleUsed'));
     const step = shuffleBoard(gameRef.current);
-    if (step.error) return onToast('入れ替えるタイルがないよ');
+    if (step.error) return onToast(t('toastNoTiles'));
     shufflingRef.current = true;
     setShuffling(true);
     audio.swoosh();
@@ -439,7 +421,7 @@ export function GameScreen({
     const step = revive(gameRef.current);
     if (step.error) {
       setPhaseNow('over');
-      onToast('退避できるタイルがなかった');
+      onToast(t('toastNoRevive'));
       return;
     }
     audio.swoosh();
@@ -478,51 +460,54 @@ export function GameScreen({
 
   async function onCopy() {
     const ok = await copyText(share.text);
-    onToast(ok ? 'コピーしたよ' : 'コピーできなかった');
+    onToast(ok ? t('toastCopied') : t('toastCopyFail'));
   }
 
   const powersLocked = game.stage === 1;
-  const rateLabel = rate == null ? '計測中' : `${(rate * 100).toFixed(1)}%`;
+  const rateLabel = rate == null ? t('measuring') : `${(rate * 100).toFixed(1)}%`;
   const detail =
     phase === 'win'
-      ? `${prefecture?.name ?? ''} ・ ${formatClock(elapsed)} でクリア`
+      ? t('detailWin', { name: prefecture?.name ?? '', time: formatClock(elapsed) })
       : phase === 'stage1clear'
-        ? '余裕だった？ 本番はここからだよ。'
-        : `${prefecture?.name ?? ''} ・ 残り${tilesRemaining(game)}枚`;
+        ? t('detailStage1')
+        : t('detailLose', { name: prefecture?.name ?? '', n: tilesRemaining(game) });
 
   return (
     <section className="screen game" data-testid="game-screen" data-phase={phase}>
       <div className="game-top">
         <button type="button" className="text-btn" onClick={onExit}>
-          やめる
+          {t('quit')}
         </button>
         <div className={`stage-pill ${game.stage === 1 ? 'easy' : ''}`} data-testid="stage-label">
-          <em>{game.stage === 1 ? '第1ステージ' : '第2ステージ'}</em>
-          <span>{game.stage === 1 ? 'チュートリアル' : formatJstDateLabel(puzzleDate)}</span>
+          <em>{game.stage === 1 ? t('stage1') : t('stage2')}</em>
+          <span>{game.stage === 1 ? t('tutorial') : formatDateLabel(lang, puzzleDate)}</span>
         </div>
-        <MuteButton muted={muted} onClick={onToggleMute} />
+        <div className="top-cluster">
+          <LangButton />
+          <MuteButton muted={muted} onClick={onToggleMute} />
+        </div>
       </div>
       {streamer && game.stage === 2 ? (
         <div className="rec-bar" data-testid="streamer-hud">
           <span className="rec-dot">REC</span>
-          <span>挑戦 #{attempt}</span>
+          <span>{t('recAttempt', { n: attempt })}</span>
           <span>{formatClock(elapsed)}</span>
-          <span>残り {tilesRemaining(game)}</span>
+          <span>{t('remaining', { n: tilesRemaining(game) })}</span>
         </div>
       ) : (
         <div className="status-row">
           <span>{formatClock(elapsed)}</span>
-          <span>残り {tilesRemaining(game)}</span>
+          <span>{t('remaining', { n: tilesRemaining(game) })}</span>
         </div>
       )}
       <p className="coach">
         {game.stage === 1
           ? game.moves === 0
-            ? '光ってるラーメンを3つタッチしてみて'
-            : '同じ絵が3つ揃うと、ポンッと消えるよ'
+            ? t('coachTap')
+            : t('coachMatch')
           : game.moves === 0
-            ? '光ってないタイルは、まだ取れないよ'
-            : '横と下の山は、一番上だけが見えてる'}
+            ? t('coachBlocked')
+            : t('coachStacks')}
       </p>
       <Board
         tiles={game.tiles}
@@ -532,16 +517,16 @@ export function GameScreen({
         onPick={onPick}
       />
       <div className="holding">
-        <span className="holding-label">一時退避</span>
+        <span className="holding-label">{t('holding')}</span>
         <div className="holding-row">
-          {game.holding.length === 0 ? <span className="hold-empty">空き</span> : null}
+          {game.holding.length === 0 ? <span className="hold-empty">{t('holdEmpty')}</span> : null}
           {game.holding.map((item) => (
             <button
               key={item.uid}
               id={`hold-${item.uid}`}
               type="button"
               className="hold-tile"
-              aria-label={`${iconName(item.type)}をトレイに戻す`}
+              aria-label={t('holdBack', { name: iconName(item.type, lang) })}
               onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
                 if (event.pointerType === 'mouse' && event.button !== 0) return;
                 onHolding(item.uid);
@@ -579,12 +564,12 @@ export function GameScreen({
       </div>
       <div className="powers">
         <button type="button" className={`power yank ${powersLocked || !game.powers.yank ? 'used' : ''}`} data-testid="power-yank" onClick={onYank}>
-          3枚退避
-          <small>とりだし</small>
+          {t('powerYank')}
+          <small>{t('powerYankSub')}</small>
         </button>
         <button type="button" className={`power undo ${powersLocked || !game.powers.undo ? 'used' : ''}`} data-testid="power-undo" onClick={onUndo}>
-          1手戻す
-          <small>アンドゥ</small>
+          {t('powerUndo')}
+          <small>{t('powerUndoSub')}</small>
         </button>
         <button
           type="button"
@@ -592,14 +577,14 @@ export function GameScreen({
           data-testid="power-shuffle"
           onClick={onShuffle}
         >
-          シャッフル
-          <small>絵柄チェンジ</small>
+          {t('powerShuffle')}
+          <small>{t('powerShuffleSub')}</small>
         </button>
       </div>
       {phase === 'stage1clear' || phase === 'win' || phase === 'over' ? (
         <ResultModal
           mode={phase === 'stage1clear' ? 'stage1' : phase === 'win' ? 'win' : 'lose'}
-          title={phase === 'stage1clear' ? 'かんたん過ぎた？' : share.title}
+          title={phase === 'stage1clear' ? t('stage1Title') : share.title}
           detail={detail}
           rateLabel={rateLabel}
           tweetUrl={tweetUrl}

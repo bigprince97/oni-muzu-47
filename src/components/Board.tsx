@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { visibleBoardTiles, stackRemaining } from '../game/board-view.ts';
 import { TILE_SIZE, isBlocked, type StackId, type Tile } from '../game/logic.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
+import { useI18n } from '../i18n.ts';
 
 type Bounds = { minX: number; minY: number; w: number; h: number };
 
@@ -50,6 +51,8 @@ const BoardTile = memo(function BoardTile({
   size: number;
   onPick: (id: string) => void;
 }) {
+  const { lang, t } = useI18n();
+  const name = iconName(tile.type, lang);
   const className = [
     'tile',
     blocked ? 'blocked' : 'free',
@@ -68,7 +71,7 @@ const BoardTile = memo(function BoardTile({
       data-type={tile.type}
       data-free={blocked ? '0' : '1'}
       data-stack={tile.stack}
-      aria-label={`${iconName(tile.type)}${blocked ? '、まだ取れない' : ''}`}
+      aria-label={blocked ? t('tileLocked', { name }) : name}
       style={{ left, top, width: size, height: size, zIndex: tile.z + 1 }}
       onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;

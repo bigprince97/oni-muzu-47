@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Leaderboard } from '../game/api.ts';
 import { fetchLeaderboard } from '../game/api.ts';
+import { useI18n } from '../i18n.ts';
 
 function percent(rate: number, attempts: number): string {
   if (attempts <= 0) return '—';
@@ -40,15 +41,18 @@ export function LeaderboardModal({
     list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 2 + row.clientHeight / 2);
   }, [board, scope]);
 
+  const { t } = useI18n();
   const rows = [...(board?.prefectures ?? [])].sort((a, b) => (scope === 'daily' ? a.dailyRank - b.dailyRank : a.totalRank - b.totalRank));
 
   return (
-    <div className="modal-back" data-testid="leaderboard" role="dialog" aria-modal="true" aria-label="都道府県ランキング">
+    <div className="modal-back" data-testid="leaderboard" role="dialog" aria-modal="true" aria-label={t('lbAria')}>
       <div className="modal-card">
-        <p className="kicker">{board ? `${Number(board.date.slice(5, 7))}月${Number(board.date.slice(8, 10))}日の対戦` : 'よみこみ中'}</p>
-        <h2>47都道府県ランキング</h2>
+        <p className="kicker">
+          {board ? t('lbMatch', { month: Number(board.date.slice(5, 7)), day: Number(board.date.slice(8, 10)) }) : t('lbLoading')}
+        </p>
+        <h2>{t('lbTitle')}</h2>
         <p className="stat-line">
-          本日のクリア率{' '}
+          {t('clearRate')}{' '}
           {board ? percent(board.global.daily.clearRate, board.global.daily.attempts) : '…'}
           <small>
             {' '}
@@ -57,13 +61,13 @@ export function LeaderboardModal({
         </p>
         <div className="rank-tabs">
           <button type="button" className={scope === 'daily' ? 'on' : ''} onClick={() => setScope('daily')}>
-            本日
+            {t('tabToday')}
           </button>
           <button type="button" className={scope === 'total' ? 'on' : ''} onClick={() => setScope('total')}>
-            通算
+            {t('tabTotal')}
           </button>
         </div>
-        {error ? <p>通信できないみたい。ゲームはそのまま遊べるよ。</p> : null}
+        {error ? <p>{t('lbOffline')}</p> : null}
         <div className="rank-list" ref={listRef}>
           {rows.map((row) => {
             const mine = row.id === prefectureId;
@@ -76,11 +80,9 @@ export function LeaderboardModal({
                 <b>{rank}</b>
                 <span>
                   {row.short}
-                  {mine ? ' ・あなた' : ''}
+                  {mine ? t('lbYou') : ''}
                   <br />
-                  <small>
-                    {clears}クリア / {attempts}挑戦
-                  </small>
+                  <small>{t('clearsOf', { clears, attempts })}</small>
                 </span>
                 <strong>{percent(rate, attempts)}</strong>
               </div>
@@ -88,7 +90,7 @@ export function LeaderboardModal({
           })}
         </div>
         <button type="button" className="choice" onClick={onClose}>
-          とじる
+          {t('close')}
         </button>
       </div>
     </div>
@@ -96,18 +98,19 @@ export function LeaderboardModal({
 }
 
 export function GuideModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
   return (
-    <div className="modal-back" data-testid="guide-modal" role="dialog" aria-modal="true" aria-label="配信ガイドライン">
+    <div className="modal-back" data-testid="guide-modal" role="dialog" aria-modal="true" aria-label={t('guideAria')}>
       <div className="modal-card guide">
-        <p className="kicker">配信者・VTuberのみなさんへ</p>
-        <h2>配信歓迎・収益化OK</h2>
-        <p>YouTube、Twitch、TikTok、ニコニコ、VTuber配信でのプレイ・実況・切り抜き、ぜんぶ歓迎です。</p>
-        <p>スーパーチャット、メンバーシップ、ギフティングなどの収益化もOK。画面にゲームが映っていても大丈夫です。</p>
-        <p>できれば概要欄に「鬼ムズ！47都道府県 3マッチ」と入れてもらえると嬉しいです。任意です。</p>
-        <p>今日の問題は全国共通なので、解き順を全部ネタバレすると当日の挑戦が少し楽になります。盤面のチラ見せやリアクションはむしろ大歓迎。</p>
-        <p>ゲーム本体を有料アプリや広告サイトとして再配布するのはご遠慮ください。本編は全年齢です。</p>
+        <p className="kicker">{t('guideKicker')}</p>
+        <h2>{t('guideTitle')}</h2>
+        <p>{t('guideP1')}</p>
+        <p>{t('guideP2')}</p>
+        <p>{t('guideP3')}</p>
+        <p>{t('guideP4')}</p>
+        <p>{t('guideP5')}</p>
         <button type="button" className="play-btn" onClick={onClose}>
-          わかった、配信する！
+          {t('guideOk')}
         </button>
       </div>
     </div>
@@ -136,21 +139,22 @@ export function AdOverlay({ onComplete }: { onComplete: () => void }) {
     return () => window.clearInterval(timer);
   }, []);
 
+  const { t } = useI18n();
   return (
-    <div className="modal-back" data-testid="ad-overlay" role="dialog" aria-modal="true" aria-label="広告サンプル">
+    <div className="modal-back" data-testid="ad-overlay" role="dialog" aria-modal="true" aria-label={t('adAria')}>
       <div className="modal-card ad-card">
-        <div className="ad-label">広告サンプル · 報酬枠</div>
+        <div className="ad-label">{t('adLabel')}</div>
         <div className="ad-fake">
           <div>
-            <strong>コンビニの新作スイーツ</strong>
-            <p>3秒見ると、トレイから3枚退避して再開できるよ。</p>
+            <strong>{t('adTitle')}</strong>
+            <p>{t('adBody')}</p>
           </div>
         </div>
-        <div className="ad-count">あと {left} 秒</div>
+        <div className="ad-count">{t('adLeft', { n: left })}</div>
         <div className="ad-bar">
           <span style={{ width: `${((3 - left) / 3) * 100}%` }} />
         </div>
-        <p className="fine">ここが広告SDKの差し込み口です。スキップはできません。</p>
+        <p className="fine">{t('adFine')}</p>
       </div>
     </div>
   );
@@ -187,49 +191,50 @@ export function ResultModal({
   onRanking: () => void;
   onHome: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="modal-back" data-testid="result-modal" role="dialog" aria-modal="true">
       <div className="modal-card">
-        <p className="kicker">{mode === 'win' ? 'ステージクリア' : mode === 'stage1' ? '第1ステージクリア' : 'ゲームオーバー'}</p>
+        <p className="kicker">{mode === 'win' ? t('kickerWin') : mode === 'stage1' ? t('kickerStage1') : t('kickerLose')}</p>
         <h2 className="roast">{title}</h2>
         <p className="stat-line">{detail}</p>
-        <p className="fine">本日のクリア率 {rateLabel}</p>
+        <p className="fine">{t('todayRateLine', { rate: rateLabel })}</p>
         <div className="stack-btns">
           {mode === 'stage1' ? (
             <button type="button" className="play-btn" data-testid="continue-stage2" onClick={onContinue}>
-              本日の鬼ムズへ進む
+              {t('continueStage2')}
             </button>
           ) : null}
           {mode === 'lose' && canRevive ? (
             <button type="button" className="play-btn" data-testid="revive-button" onClick={onRevive}>
-              動画を見て復活（広告枠）
+              {t('revive')}
             </button>
           ) : null}
           {mode === 'lose' && canUndo ? (
             <button type="button" className="choice" onClick={onUndo}>
-              1手戻す
+              {t('powerUndo')}
             </button>
           ) : null}
           {mode !== 'stage1' ? (
             <a className="x-btn" data-testid="share-x" href={tweetUrl} target="_blank" rel="noopener noreferrer">
-              Xで結果をポスト
+              {t('shareX')}
             </a>
           ) : null}
           {mode !== 'stage1' ? (
             <button type="button" className="choice" data-testid="retry-button" onClick={onRetry}>
-              もう一回挑戦
+              {t('retry')}
             </button>
           ) : null}
           {mode !== 'stage1' ? (
             <button type="button" className="ghost-btn" data-testid="copy-share" onClick={onCopy}>
-              テキストをコピー
+              {t('copyText')}
             </button>
           ) : null}
           <button type="button" className="ghost-btn" onClick={onRanking}>
-            ランキングを見る
+            {t('seeRanking')}
           </button>
           <button type="button" className="text-link" onClick={onHome}>
-            ホームへ
+            {t('home')}
           </button>
         </div>
       </div>
