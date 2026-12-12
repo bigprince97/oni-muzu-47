@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "oni-muzu-47",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-11",
+  // Vite SPA. /api/* is handled by the Worker; everything else is a static asset.
+  // not_found_handling sends /privacy, /terms, /contact, and other client routes to index.html.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "oni-muzu-47-db",
+      "database_id": "29a7f4b4-6d94-41e9-8888-4acdc51c5771",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  }
+}

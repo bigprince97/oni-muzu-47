@@ -1,0 +1,40 @@
+{
+  "name": "oni-muzu-47",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n server,web -k \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' tsx watch server/main.ts",
+    "dev:client": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && tsc --noEmit -p worker/tsconfig.json && vite build",
+    "start": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' NODE_ENV=production tsx server/main.ts",
+    "test": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' node --import tsx --test test/*.test.ts",
+    "cf:typegen": "wrangler types",
+    "cf:dev": "wrangler dev",
+    "cf:migrate:local": "wrangler d1 migrations apply oni-muzu-47-db --local",
+    "cf:migrate:remote": "wrangler d1 migrations apply oni-muzu-47-db --remote",
+    "cf:deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource/m-plus-rounded-1c": "^5.2.8",
+    "express": "^4.21.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsx": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.5",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "wrangler": "^4.173.1"
+  }
+}
