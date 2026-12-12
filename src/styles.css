@@ -374,6 +374,7 @@ button { cursor: pointer; }
   user-select: none;
   -webkit-touch-callout: none;
   contain: layout style paint;
+  transition: box-shadow 220ms ease-out;
 }
 .tile-img {
   width: 100%;
@@ -388,14 +389,19 @@ button { cursor: pointer; }
   box-shadow: 0 4px 0 rgba(120, 65, 25, 0.28), 0 6px 12px rgba(60, 30, 10, 0.24);
 }
 .tile.free:active { transform: translateY(2px) scale(0.95); }
-.tile.blocked::after {
+/* The dim on covered cards. It stays in place and fades, so uncovering a card is not a hard cut. */
+.tile::after {
   content: "";
   position: absolute;
   inset: 0;
   background: rgba(30, 16, 6, 0.44);
   border-radius: inherit;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
 }
+.tile.blocked::after { opacity: 1; }
+.tile.revealed { animation: reveal-pop 280ms cubic-bezier(0.3, 1.4, 0.5, 1); }
 .tile.hint { animation: hint 1s ease-in-out infinite; }
 .tile.shake { animation: shake 0.22s linear; }
 .tile.deck {
@@ -458,7 +464,7 @@ button { cursor: pointer; }
   overflow: hidden;
   display: block;
   opacity: 1;
-  animation: tray-pop 80ms ease-out;
+  animation: tray-pop 120ms ease-out;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -486,7 +492,7 @@ button { cursor: pointer; }
   inset: 0;
   border-radius: 10px;
   overflow: visible;
-  animation: match-clear 650ms linear forwards;
+  animation: match-clear 380ms linear forwards;
 }
 .tray-ghost.inbound { opacity: 0; }
 .fly-layer {
@@ -514,7 +520,7 @@ button { cursor: pointer; }
   border-radius: inherit;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 228, 140, 0.45) 40%, transparent 68%);
   opacity: 0;
-  animation: ghost-flash 650ms linear forwards;
+  animation: ghost-flash 380ms linear forwards;
   pointer-events: none;
 }
 .combo-pop {
@@ -662,16 +668,17 @@ button { cursor: pointer; }
   86% { transform: translateX(calc(var(--shake, 4px) * 0.15)); }
 }
 @keyframes match-clear {
-  0%, 38.5% { transform: scale(1); opacity: 1; filter: brightness(1); }
-  54% { transform: scale(1.18); opacity: 1; filter: brightness(1.45); }
+  0%, 31.5% { transform: scale(1); opacity: 1; filter: brightness(1); }
+  52% { transform: scale(1.18); opacity: 1; filter: brightness(1.45); }
   100% { transform: scale(0.22); opacity: 0; filter: brightness(1.15); }
 }
 @keyframes ghost-flash {
-  0%, 38% { opacity: 0; }
-  50% { opacity: 0.95; }
-  72%, 100% { opacity: 0; }
+  0%, 31% { opacity: 0; }
+  48% { opacity: 0.95; }
+  74%, 100% { opacity: 0; }
 }
-@keyframes tray-pop { from { transform: scale(0.86); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes tray-pop { from { transform: scale(0.97); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes reveal-pop { 0% { transform: scale(0.95); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
 @keyframes float-up { to { transform: translate(-50%, -18px); opacity: 0; } }
 @keyframes pulse { 50% { transform: scale(1.04); } }
 @keyframes bit { to { transform: translate(var(--dx), var(--dy)) scale(0.3); opacity: 0; } }

@@ -56,9 +56,19 @@ const BoardTile = memo(function BoardTile({
   const { lang, t } = useI18n();
   const name = iconName(tile.type, lang);
   const under = depth > 0;
+  // A card that was covered and is now free gets a one-off reveal. Cards free from the start do not.
+  // The class is dropped when the pop ends so a later shake or shuffle cannot replay it.
+  const wasBlocked = useRef(blocked);
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    if (blocked) setRevealed(false);
+    else if (wasBlocked.current) setRevealed(true);
+    wasBlocked.current = blocked;
+  }, [blocked]);
   const className = [
     'tile',
     blocked ? 'blocked' : 'free',
+    revealed ? 'revealed' : '',
     thick ? 'deck' : '',
     under ? 'stack-under' : '',
     hinted ? 'hint' : '',
@@ -81,6 +91,9 @@ const BoardTile = memo(function BoardTile({
       tabIndex={under ? -1 : 0}
       aria-label={under ? undefined : blocked ? t('tileLocked', { name }) : name}
       style={{ left: left + nudge, top: top + nudge, width: size, height: size, zIndex: tile.z + 1 }}
+      onAnimationEnd={(event) => {
+        if (event.animationName === 'reveal-pop') setRevealed(false);
+      }}
       onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
         if (under) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;

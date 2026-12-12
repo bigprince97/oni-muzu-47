@@ -4,7 +4,7 @@ import { arrangeTray, type TrayGhost } from './tray-clear.ts';
 /** Board-to-tray flight. Long enough to follow the card, still not a click lock. */
 export const FLY_MS = 400;
 
-/** Leaves gently, arrives softly. A short scale settle after this is the bounce. */
+/** Glide between lift-off and landing: quick out of the board, slowing into the tray. */
 export const FLY_EASE = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
 
 export type FlyKeyframe = {
@@ -13,22 +13,31 @@ export type FlyKeyframe = {
   easing?: string;
 };
 
-/** Travel, a light scale bounce, then the exact slot so the real tile can take over. */
+/** Card grows a little as it is picked up. */
+export const FLY_LIFT_SCALE = 1.08;
+/** Squash and rebound when it lands in the slot. */
+export const FLY_LAND_OVER = 1.07;
+export const FLY_LAND_UNDER = 0.97;
+
+/** Transform for a card drawn at `rect`, scaled by `grow` around its own centre and raised by `lift` px. */
+function pose(rect: FlyRect, base: number, grow: number, lift = 0): string {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const dx = (rect.width * (grow - 1)) / 2;
+  const dy = (rect.height * (grow - 1)) / 2;
+  return `translate3d(${round(rect.left - dx)}px, ${round(rect.top - dy - lift)}px, 0) scale(${round(base * grow)})`;
+}
+
+/** Lift off the board, glide down, then squash and settle into the exact slot so the real tile can take over. */
 export function flyMotion(from: FlyRect, dest: FlyRect): { keyframes: FlyKeyframe[]; duration: number; fill: 'forwards' } {
   const scale = dest.width / from.width;
-  const landed = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale})`;
+  const lift = Math.min(10, from.height * 0.12);
   return {
     keyframes: [
-      {
-        transform: `translate3d(${from.left}px, ${from.top}px, 0) scale(1)`,
-        easing: FLY_EASE,
-      },
-      {
-        transform: `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${scale * 1.04})`,
-        offset: 0.88,
-        easing: 'ease-out',
-      },
-      { transform: landed },
+      { transform: pose(from, 1, 1), easing: 'ease-out' },
+      { transform: pose(from, 1, FLY_LIFT_SCALE, lift), offset: 0.16, easing: FLY_EASE },
+      { transform: pose(dest, scale, FLY_LAND_OVER), offset: 0.74, easing: 'ease-in-out' },
+      { transform: pose(dest, scale, FLY_LAND_UNDER), offset: 0.88, easing: 'ease-out' },
+      { transform: pose(dest, scale, 1) },
     ],
     duration: FLY_MS,
     fill: 'forwards',

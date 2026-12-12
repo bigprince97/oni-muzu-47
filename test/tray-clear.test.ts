@@ -10,7 +10,7 @@ import {
   type TrayGhost,
 } from '../src/game/tray-clear.ts';
 
-test('a triple drops out of the logical tray immediately and ghosts last about 650ms', () => {
+test('a triple drops out of the logical tray immediately and ghosts last about 380ms', () => {
   const tiles = [0, 0, 0].map((type, index) => ({
     id: `t${index}`,
     type,

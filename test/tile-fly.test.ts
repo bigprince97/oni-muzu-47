@@ -52,10 +52,15 @@ test('a pick updates the tray immediately and the fly is removed after 400ms', (
 
   const motion = flyMotion(fly.from, { left: 12, top: 400, width: 64, height: 64 });
   assert.equal(motion.duration, FLY_MS);
-  assert.equal(motion.keyframes[0]?.easing, FLY_EASE);
-  assert.equal(motion.keyframes[1]?.offset, 0.88);
-  assert.equal(motion.keyframes[1]?.transform, 'translate3d(12px, 400px, 0) scale(1.04)');
-  assert.equal(motion.keyframes[2]?.transform, 'translate3d(12px, 400px, 0) scale(1)');
+  assert.equal(motion.keyframes.length, 5);
+  assert.equal(motion.keyframes[0]?.transform, 'translate3d(40px, 80px, 0) scale(1)');
+  // Lift: grows around its centre and rises before it travels.
+  assert.equal(motion.keyframes[1]?.transform, 'translate3d(37.44px, 69.76px, 0) scale(1.08)');
+  assert.equal(motion.keyframes[1]?.easing, FLY_EASE);
+  // Landing: overshoot, undershoot, then the exact slot.
+  assert.equal(motion.keyframes[2]?.transform, 'translate3d(9.76px, 397.76px, 0) scale(1.07)');
+  assert.equal(motion.keyframes[3]?.transform, 'translate3d(12.96px, 400.96px, 0) scale(0.97)');
+  assert.equal(motion.keyframes[4]?.transform, 'translate3d(12px, 400px, 0) scale(1)');
 
   const ghosts = step.presentationTray.map((entry, index) => ({
     uid: entry.uid,
