@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Leaderboard } from '../game/api.ts';
 import { fetchLeaderboard } from '../game/api.ts';
+import { isNativeApp } from '../game/platform.ts';
 import { useI18n } from '../i18n.ts';
 
 function percent(rate: number, attempts: number): string {
@@ -207,7 +208,7 @@ export function ResultModal({
           ) : null}
           {mode === 'lose' && canRevive ? (
             <button type="button" className="play-btn" data-testid="revive-button" onClick={onRevive}>
-              {t('revive')}
+              {t(isNativeApp() ? 'reviveApp' : 'revive')}
             </button>
           ) : null}
           {mode === 'lose' && canUndo ? (

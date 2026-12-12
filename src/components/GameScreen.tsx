@@ -6,6 +6,7 @@ import { prefectureById } from '../../shared/prefectures.ts';
 import { postRun } from '../game/api.ts';
 import { addTilesCleared, markNoReviveClear } from '../game/achievements.ts';
 import { liveRewardedAdsEnabled, requestRewardedAd } from '../game/ads.ts';
+import { publicUrl } from '../game/platform.ts';
 import { STAGE2_SAVE_VERSION, clearStage2Save, writeStage2Save, type Stage2Save } from '../game/checkpoint.ts';
 import { MATCH_SHAKE_MS, pulseMatchHaptic, shouldShake, tileShakePx, trayShakePx } from '../game/match-shake.ts';
 import { CLEAR_TOTAL_MS, arrangeTray, ghostsForMatch, visibleGhosts, type TrayGhost } from '../game/tray-clear.ts';
@@ -255,6 +256,7 @@ export function GameScreen({
   toastRef.current = onToast;
   const startedRef = useRef(startedAt);
   const mounted = useRef(true);
+  const adPending = useRef(false);
   const comboRef = useRef(0);
   const lastMatchRef = useRef(0);
   const slotMemory = useRef(new Map<string, number>());
@@ -305,7 +307,7 @@ export function GameScreen({
     dateLabel: formatDateLabel(lang, puzzleDate),
     lang,
   });
-  const tweetUrl = buildTweetIntent(share.text, window.location.origin);
+  const tweetUrl = buildTweetIntent(share.text, publicUrl());
 
   function spawnBurst(kind: 'match' | 'win') {
     const root = document.getElementById('root')?.getBoundingClientRect();
@@ -660,7 +662,10 @@ export function GameScreen({
   function onRevive() {
     if (!gameRef.current.reviveAvailable || phaseRef.current !== 'over') return;
     if (liveRewardedAdsEnabled()) {
+      if (adPending.current) return;
+      adPending.current = true;
       void requestRewardedAd().then((rewarded) => {
+        adPending.current = false;
         if (!mounted.current) return;
         if (!rewarded) {
           setPhaseNow('over');

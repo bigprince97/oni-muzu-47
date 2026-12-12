@@ -1,3 +1,5 @@
+import { apiBase } from './platform.ts';
+
 export type Stats = {
   attempts: number;
   clears: number;
@@ -33,7 +35,7 @@ export type RunResponse = {
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(`${apiBase()}${path}`, {
     ...init,
     headers: {
       'content-type': 'application/json',

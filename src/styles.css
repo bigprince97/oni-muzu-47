@@ -26,6 +26,8 @@ button { cursor: pointer; }
   position: fixed;
   inset: 0;
   height: 100dvh;
+  /* Keeps the top bar below the notch / Dynamic Island in the app. Zero in a normal browser tab. */
+  padding-top: env(safe-area-inset-top);
   overflow: hidden;
   background:
     radial-gradient(circle at 8% 0%, rgba(255, 255, 255, 0.55), transparent 32%),
@@ -546,12 +548,15 @@ button { cursor: pointer; }
 .modal-back {
   position: absolute;
   inset: 0;
+  /* Reach up over the notch area that #root pads away, so the dim covers the whole screen. */
+  top: calc(-1 * env(safe-area-inset-top));
   z-index: 30;
   background: rgba(42, 18, 12, 0.48);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 12px;
+  padding-top: calc(12px + env(safe-area-inset-top));
 }
 .modal-card {
   width: min(100%, 390px);

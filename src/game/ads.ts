@@ -1,4 +1,6 @@
 import { audio } from './audio.ts';
+import { initNativeAds, requestNativeRewardedAd, syncNativeAdSound } from './ads-native.ts';
+import { isNativeApp } from './platform.ts';
 
 type AdBreakPlacement = {
   breakStatus?: string;
@@ -52,11 +54,16 @@ function ensureQueue(): void {
 
 /** True only after the AdSense script has loaded and `adBreak` can show a rewarded ad. */
 export function liveRewardedAdsEnabled(): boolean {
+  if (isNativeApp()) return true;
   if (!adsenseClient() || !scriptLoaded || scriptFailed || typeof window === 'undefined') return false;
   return typeof window.adBreak === 'function';
 }
 
 export function initAds(muted: boolean): void {
+  if (isNativeApp()) {
+    initNativeAds(muted);
+    return;
+  }
   const client = adsenseClient();
   if (!client || typeof document === 'undefined') return;
   ensureQueue();
@@ -82,6 +89,10 @@ export function initAds(muted: boolean): void {
 }
 
 export function syncAdSound(muted: boolean): void {
+  if (isNativeApp()) {
+    syncNativeAdSound(muted);
+    return;
+  }
   if (!adsenseClient() || typeof window === 'undefined' || typeof window.adConfig !== 'function') return;
   window.adConfig({ sound: muted ? 'off' : 'on' });
 }
@@ -93,6 +104,7 @@ export function syncAdSound(muted: boolean): void {
  * 3-second mock overlay can grant the same revive without hanging the game.
  */
 export function requestRewardedAd(): Promise<boolean> {
+  if (isNativeApp()) return requestNativeRewardedAd();
   const adBreak = typeof window === 'undefined' ? undefined : window.adBreak;
   if (!liveRewardedAdsEnabled() || typeof adBreak !== 'function') {
     return Promise.resolve(true);

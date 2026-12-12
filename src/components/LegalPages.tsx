@@ -56,6 +56,7 @@ function PrivacyBody() {
       <p>{t('privacyP1')}</p>
       <h2>{t('privacyH2Ads')}</h2>
       <p>{t('privacyP2')}</p>
+      <p>{t('privacyP2App')}</p>
       <p>
         {t('privacyP3a')}
         <a href="https://adssettings.google.com/" target="_blank" rel="noopener noreferrer">
