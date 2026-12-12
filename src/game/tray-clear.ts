@@ -1,9 +1,9 @@
 import type { TrayItem } from './logic.ts';
 
 /** How long the matched trio sits still so the three faces can be read. */
-export const CLEAR_HOLD_MS = 250;
+export const CLEAR_HOLD_MS = 120;
 /** Pop, flash, then shrink away after the hold. */
-export const CLEAR_FADE_MS = 400;
+export const CLEAR_FADE_MS = 260;
 export const CLEAR_TOTAL_MS = CLEAR_HOLD_MS + CLEAR_FADE_MS;
 
 export type TrayGhost = {

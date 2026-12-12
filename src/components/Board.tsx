@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { visibleBoardTiles } from '../game/board-view.ts';
 import { TILE_SIZE, isBlocked, type StackId, type Tile } from '../game/logic.ts';
 import { TileGlyph, iconName } from '../game/icons.tsx';
+import { prefersReducedMotion } from '../game/tile-fly.ts';
+import { REVEAL_MS, newlyPlayableIds } from '../game/tile-reveal.ts';
 import { useI18n } from '../i18n.ts';
 
 type Bounds = { minX: number; minY: number; w: number; h: number };
@@ -37,6 +39,7 @@ const BoardTile = memo(function BoardTile({
   thick,
   hinted,
   shaking,
+  revealing,
   left,
   top,
   size,
@@ -48,6 +51,7 @@ const BoardTile = memo(function BoardTile({
   thick: boolean;
   hinted: boolean;
   shaking: boolean;
+  revealing: boolean;
   left: number;
   top: number;
   size: number;
@@ -63,6 +67,7 @@ const BoardTile = memo(function BoardTile({
     under ? 'stack-under' : '',
     hinted ? 'hint' : '',
     shaking ? 'shake' : '',
+    revealing ? 'reveal' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -75,6 +80,7 @@ const BoardTile = memo(function BoardTile({
       data-testid="tile"
       data-type={tile.type}
       data-free={blocked ? '0' : '1'}
+      data-reveal={revealing ? '1' : '0'}
       data-stack={tile.stack}
       data-depth={depth}
       aria-hidden={under ? true : undefined}
@@ -128,6 +134,55 @@ export function Board({
   }, [bounds.w, bounds.h]);
 
   const blocked = useMemo(() => blockedIds(tiles), [tiles]);
+  const blockedKey = useMemo(() => [...blocked].sort().join('\n'), [blocked]);
+  const [motion, setMotion] = useState<{ primed: boolean; blockedKey: string; revealing: ReadonlySet<string> }>({
+    primed: false,
+    blockedKey: '',
+    revealing: new Set(),
+  });
+  let revealing = motion.revealing;
+  if (!motion.primed || motion.blockedKey !== blockedKey) {
+    const previous = motion.primed ? new Set(motion.blockedKey.split('\n').filter((id) => id.length > 0)) : null;
+    const fresh = prefersReducedMotion() ? [] : newlyPlayableIds(previous, blocked, tiles);
+    const next = new Set<string>();
+    for (const id of motion.revealing) {
+      const tile = tiles.find((entry) => entry.id === id);
+      if (tile && !tile.removed && !blocked.has(id)) next.add(id);
+    }
+    for (const id of fresh) next.add(id);
+    revealing = next;
+    setMotion({ primed: true, blockedKey, revealing: next });
+  }
+  const revealTimers = useRef(new Map<string, number>());
+  useEffect(() => {
+    const timers = revealTimers.current;
+    for (const [id, timer] of timers) {
+      if (!revealing.has(id)) {
+        window.clearTimeout(timer);
+        timers.delete(id);
+      }
+    }
+    for (const id of revealing) {
+      if (timers.has(id)) continue;
+      const timer = window.setTimeout(() => {
+        timers.delete(id);
+        setMotion((current) => {
+          if (!current.revealing.has(id)) return current;
+          const next = new Set(current.revealing);
+          next.delete(id);
+          return { ...current, revealing: next };
+        });
+      }, REVEAL_MS);
+      timers.set(id, timer);
+    }
+  }, [revealing]);
+  useEffect(() => {
+    const timers = revealTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
   const visible = useMemo(() => visibleBoardTiles(tiles), [tiles]);
   const depthOf = useMemo(() => {
     const ranks = new Map<string, number>();
@@ -145,7 +200,10 @@ export function Board({
   return (
     <div className="table-wrap" ref={viewport} data-testid="board">
       <div className="table">
-        <div className={`board ${shuffling ? 'shuffling' : ''}`} style={{ width, height }}>
+        <div
+          className={`board ${shuffling ? 'shuffling' : ''}`}
+          style={{ width, height, ['--reveal-ms' as string]: `${REVEAL_MS}ms` }}
+        >
           {visible.map((tile) => {
             const covered = blocked.has(tile.id);
             return (
@@ -157,6 +215,7 @@ export function Board({
                 thick={BLIND.has(tile.stack) && (depthOf.get(tile.id) ?? 0) === 0 && visible.some((other) => other.stack === tile.stack && other.id !== tile.id)}
                 hinted={hint && !covered && tile.type === 0}
                 shaking={shakeId === tile.id}
+                revealing={revealing.has(tile.id)}
                 left={(tile.x - bounds.minX) * unit}
                 top={(tile.y - bounds.minY) * unit}
                 size={size}

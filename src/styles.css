@@ -372,6 +372,18 @@ button { cursor: pointer; }
   user-select: none;
   -webkit-touch-callout: none;
   contain: layout style paint;
+  box-shadow: none;
+  transition: box-shadow var(--reveal-ms, 220ms) linear;
+}
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(30, 16, 6, 0.44);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--reveal-ms, 220ms) linear;
 }
 .tile-img {
   width: 100%;
@@ -387,19 +399,20 @@ button { cursor: pointer; }
 }
 .tile.free:active { transform: translateY(2px) scale(0.95); }
 .tile.blocked::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgba(30, 16, 6, 0.44);
-  border-radius: inherit;
-  pointer-events: none;
+  opacity: 1;
+  transition: none;
 }
 .tile.hint { animation: hint 1s ease-in-out infinite; }
 .tile.shake { animation: shake 0.22s linear; }
+.tile.reveal { animation: tile-reveal var(--reveal-ms, 220ms) ease-out; }
 .tile.deck {
   box-shadow:
     0 4px 0 rgba(120, 65, 25, 0.28),
     0 6px 12px rgba(60, 30, 10, 0.18);
+}
+.tile.blocked {
+  box-shadow: none;
+  transition: none;
 }
 .tile.stack-under {
   pointer-events: none;
@@ -476,7 +489,7 @@ button { cursor: pointer; }
 }
 .tray-wrap.match-shake,
 .tray-ghost-shake.match-shake {
-  animation: match-thud 200ms linear both;
+  animation: match-thud var(--shake-ms, 160ms) linear both;
 }
 .tray-ghost-anchor.raised { transform: translateY(-72%); }
 .tray-ghost {
@@ -484,7 +497,8 @@ button { cursor: pointer; }
   inset: 0;
   border-radius: 10px;
   overflow: visible;
-  animation: match-clear 650ms linear forwards;
+  animation: match-clear var(--clear-ms, 380ms) linear forwards;
+  animation-delay: var(--clear-delay, 0ms);
 }
 .tray-ghost.inbound { opacity: 0; }
 .fly-layer {
@@ -503,7 +517,8 @@ button { cursor: pointer; }
   transform-origin: 0 0;
   border-radius: 18%;
   overflow: hidden;
-  will-change: transform;
+  will-change: transform, filter;
+  filter: drop-shadow(0 4px 3px rgba(48, 22, 8, 0.28));
 }
 .tray-ghost::after {
   content: "";
@@ -512,7 +527,8 @@ button { cursor: pointer; }
   border-radius: inherit;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 228, 140, 0.45) 40%, transparent 68%);
   opacity: 0;
-  animation: ghost-flash 650ms linear forwards;
+  animation: ghost-flash var(--clear-ms, 380ms) linear forwards;
+  animation-delay: var(--clear-delay, 0ms);
   pointer-events: none;
 }
 .combo-pop {
@@ -656,15 +672,22 @@ button { cursor: pointer; }
   72% { transform: translateX(calc(var(--shake, 4px) * -0.4)); }
   86% { transform: translateX(calc(var(--shake, 4px) * 0.15)); }
 }
+/* 120ms hold is 31.58% of the 380ms clear. Pop and flash sit early in the 260ms fade. */
 @keyframes match-clear {
-  0%, 38.5% { transform: scale(1); opacity: 1; filter: brightness(1); }
-  54% { transform: scale(1.18); opacity: 1; filter: brightness(1.45); }
+  0%, 31.58% { transform: scale(1); opacity: 1; filter: brightness(1); }
+  49% { transform: scale(1.18); opacity: 1; filter: brightness(1.45); }
   100% { transform: scale(0.22); opacity: 0; filter: brightness(1.15); }
 }
 @keyframes ghost-flash {
-  0%, 38% { opacity: 0; }
-  50% { opacity: 0.95; }
-  72%, 100% { opacity: 0; }
+  0%, 31.58% { opacity: 0; }
+  44% { opacity: 0.95; }
+  69%, 100% { opacity: 0; }
+}
+@keyframes tile-reveal {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  42% { transform: translate3d(0, -3px, 0) scale(1.04); }
+  72% { transform: translate3d(0, 0, 0) scale(0.985); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
 }
 @keyframes tray-pop { from { transform: scale(0.86); opacity: 1; } to { transform: scale(1); opacity: 1; } }
 @keyframes float-up { to { transform: translate(-50%, -18px); opacity: 0; } }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CLEAR_TOTAL_MS } from '../src/game/tray-clear.ts';
 import {
   MATCH_SHAKE_MS,
   hapticMs,
@@ -10,7 +11,8 @@ import {
 } from '../src/game/match-shake.ts';
 
 test('a triple clear shakes the tiles harder than the tray, and a little more on a combo', () => {
-  assert.ok(MATCH_SHAKE_MS >= 150 && MATCH_SHAKE_MS <= 250);
+  assert.equal(MATCH_SHAKE_MS, 160);
+  assert.ok(MATCH_SHAKE_MS < CLEAR_TOTAL_MS);
   assert.ok(tileShakePx(1) >= 3 && tileShakePx(1) <= 5);
   assert.ok(trayShakePx(1) < tileShakePx(1));
   assert.ok(tileShakePx(3) > tileShakePx(1));

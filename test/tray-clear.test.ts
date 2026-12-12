@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame, pickTile } from '../src/game/logic.ts';
 import {
+  CLEAR_FADE_MS,
   CLEAR_HOLD_MS,
   CLEAR_TOTAL_MS,
   arrangeTray,
@@ -10,7 +11,7 @@ import {
   type TrayGhost,
 } from '../src/game/tray-clear.ts';
 
-test('a triple drops out of the logical tray immediately and ghosts last about 650ms', () => {
+test('a triple drops out of the logical tray immediately and ghosts last 380ms', () => {
   const tiles = [0, 0, 0].map((type, index) => ({
     id: `t${index}`,
     type,
@@ -36,6 +37,9 @@ test('a triple drops out of the logical tray immediately and ghosts last about 6
     [step.presentationTray[1].uid, 1],
   ]);
   const ghosts = ghostsForMatch(step.presentationTray, step.matched, [], previous, now);
+  assert.equal(CLEAR_HOLD_MS, 120);
+  assert.equal(CLEAR_FADE_MS, 260);
+  assert.equal(CLEAR_TOTAL_MS, 380);
   assert.equal(ghosts.length, 3);
   assert.deepEqual(ghosts.map((ghost) => ghost.slot).sort(), [0, 1, 2]);
   assert.equal(visibleGhosts(ghosts, now + CLEAR_HOLD_MS).length, 3);

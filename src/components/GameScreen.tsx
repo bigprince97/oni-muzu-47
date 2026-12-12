@@ -161,7 +161,11 @@ function TraySlots({
                   className={`tray-ghost-shake${ghost.shakePx ? ' match-shake' : ''}`}
                   style={
                     ghost.shakePx
-                      ? { animationDelay: `${ghost.delayMs ?? 0}ms`, ['--shake' as string]: `${ghost.shakePx}px` }
+                      ? {
+                          animationDelay: `${ghost.delayMs ?? 0}ms`,
+                          ['--shake' as string]: `${ghost.shakePx}px`,
+                          ['--shake-ms' as string]: `${MATCH_SHAKE_MS}ms`,
+                        }
                       : undefined
                   }
                 >
@@ -170,7 +174,10 @@ function TraySlots({
                     data-testid="tray-ghost"
                     data-type={ghost.type}
                     data-slot={ghost.slot}
-                    style={{ animationDelay: `${ghost.delayMs ?? 0}ms` }}
+                    style={{
+                      ['--clear-ms' as string]: `${CLEAR_TOTAL_MS}ms`,
+                      ['--clear-delay' as string]: `${ghost.delayMs ?? 0}ms`,
+                    }}
                   >
                     <TileGlyph type={ghost.type} />
                   </div>
@@ -770,7 +777,11 @@ export function GameScreen({
         className={`tray-wrap ${game.tray.length >= 6 ? 'danger' : ''} ${trayThud ? 'match-shake' : ''}`}
         style={
           trayThud
-            ? { animationDelay: `${trayThud.delay}ms`, ['--shake' as string]: `${trayThud.px}px` }
+            ? {
+                animationDelay: `${trayThud.delay}ms`,
+                ['--shake' as string]: `${trayThud.px}px`,
+                ['--shake-ms' as string]: `${MATCH_SHAKE_MS}ms`,
+              }
             : undefined
         }
       >

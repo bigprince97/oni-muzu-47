@@ -1,5 +1,5 @@
-/** A short thud at the start of a triple clear. Overlaps the 250ms hold. */
-export const MATCH_SHAKE_MS = 200;
+/** A short thud at the start of a triple clear. Lands in the 120ms hold and finishes as the pop starts, inside the 380ms clear. */
+export const MATCH_SHAKE_MS = 160;
 
 export function tileShakePx(combo: number): number {
   if (combo >= 3) return 5;
